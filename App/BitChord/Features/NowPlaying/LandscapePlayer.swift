@@ -173,7 +173,7 @@ struct LandscapePlayer: View {
                             }
                             withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { model.swipeTranslation = 0 }
                         case .vertical:
-                            if value.translation.height > 120 {
+                            if PlayerVerticalDrag.outcome(translation: value.translation.height, predictedEnd: value.predictedEndTranslation.height, queueTravel: 0) == .dismiss {
                                 router.nowPlaying.close(velocity: value.velocity.height)
                             } else {
                                 router.nowPlaying.open(velocity: value.velocity.height)
