@@ -158,6 +158,7 @@ actor InnerTubeStreamExtractor {
                 }
             case .refused(let why):
                 details.append("\(profile.id): \(why)")
+                TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) refused: \(why)", about: videoId)
                 if response.playabilityStatus?.status == "UNPLAYABLE" { unavailable = true }
             case .permanent(let reason):
                 details.append("\(profile.id): \(reason)")
@@ -167,7 +168,13 @@ actor InnerTubeStreamExtractor {
                 let formats = response.audioFormats
                 if selection.offersContainer(formats) { offered = true }
                 guard let format = selection.pick(from: formats) else {
-                    details.append("\(profile.id): no usable format")
+                    if response.streamingData?.serverAbrStreamingUrl != nil {
+                        details.append("\(profile.id): no usable format (SABR-only)")
+                        TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) returned SABR-only (no direct/cipher format)", about: videoId)
+                        recordClientFailure(profileId: profile.id)
+                    } else {
+                        details.append("\(profile.id): no usable format")
+                    }
                     break
                 }
                 do {
@@ -254,11 +261,16 @@ actor InnerTubeStreamExtractor {
             benchedUntil[profileId] = nil
             return
         }
+        recordClientFailure(profileId: profileId)
+    }
+
+    private func recordClientFailure(profileId: String) {
         let failures = (consecutiveProbeFailures[profileId] ?? 0) + 1
         if consecutiveProbeFailures.count >= Self.maxRemembered { consecutiveProbeFailures.removeAll() }
         consecutiveProbeFailures[profileId] = failures
         if failures >= Self.benchAfterFailures {
             streamLog.warning("\(profileId, privacy: .public) benched after \(failures) refused URLs in a row")
+            TrackLog.w(StreamResolver.logCategory, "YouTube: benching \(profileId) for \(Int(Self.benchDuration / 60))m after \(failures) failures in a row")
             if benchedUntil.count >= Self.maxRemembered {
                 let current = now()
                 benchedUntil = benchedUntil.filter { $0.value > current }
@@ -267,6 +279,10 @@ actor InnerTubeStreamExtractor {
             benchedUntil[profileId] = now().addingTimeInterval(Self.benchDuration)
             consecutiveProbeFailures[profileId] = 0
         }
+    }
+
+    private static func isUnusableClientStatus(_ status: Int) -> Bool {
+        status == 400 || status == 404
     }
 
     func isBenched(_ profileId: String) -> Bool {
@@ -330,6 +346,11 @@ actor InnerTubeStreamExtractor {
         guard status == 200 else {
             if YouTubeNetworkBlock.isBlock(status: status, url: response.url, body: data) {
                 throw await networkBlock.recordBlock(body: data)
+            }
+            if Self.isUnusableClientStatus(status) {
+                let snippet = String(decoding: data.prefix(200), as: UTF8.self).replacingOccurrences(of: "\n", with: " ")
+                TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) player HTTP \(status): \(snippet)", about: videoId)
+                recordClientFailure(profileId: profile.id)
             }
             throw StreamResolutionError.noPlayableStream(detail: "\(profile.clientName) player HTTP \(status)")
         }
