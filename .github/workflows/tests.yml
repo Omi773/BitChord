@@ -22,6 +22,8 @@ env:
   # The Xcode the tests are known to pass with. The xcode-27 image also has 27.1 and 27.2.
   DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
   SIM_NAME: iPhone 16
+  # 27.2, not 27.0: simulators on 27.0 can hang on the current image (actions/runner-images#15374).
+  SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-27-2
   XCB_FLAGS: >-
     -workspace BitChord.xcworkspace -scheme BitChord
     -skipPackagePluginValidation -skipMacroValidation
@@ -31,7 +33,7 @@ jobs:
   group:
     name: Tests (${{ matrix.group }})
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -92,15 +94,24 @@ jobs:
             SwitchAudioSource -t output -s "BlackHole 2ch" || true
           fi
 
-      # The image ships no iPhone 16, so create one on the runtime that matches the selected Xcode.
+      # The image ships no iPhone 16, so create one.
       - name: Create and boot the simulator
         run: |
-          VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-${VERSION//./-}"
-          UDID=$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$RUNTIME")
+          UDID=$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$SIM_RUNTIME")
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b > /dev/null
+
+      # A new simulator's background work swamps the machine for up to 20 minutes, and tests started
+      # in that time hang (actions/runner-images#15553). Remove this once a fixed image is out.
+      - name: Wait for the simulator to settle
+        run: |
+          for _ in $(seq 75); do
+            LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            [ "$LOAD" -lt 15 ] && break
+            sleep 20
+          done
+          echo "::notice title=${{ matrix.group }}::load $LOAD after ${SECONDS}s"
 
       # Each test may take 60 s (180 s at most); a failed test is retried once. The step's own limit
       # ends a stuck run while its log can still be saved. On a busy machine the simulator can take
