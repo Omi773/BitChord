@@ -207,7 +207,7 @@ The top of `BitChordKit/Package.swift` lists the Android source each module port
 
 ## Contributing
 
-Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md) before you open a pull request. Pull requests target `main`. For anything larger than a bug fix, open an issue first.
+Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md) before you open a pull request. Pull requests target `nightly`; `main` is the latest release. For anything larger than a bug fix, open an issue first.
 
 ## Credits
 
