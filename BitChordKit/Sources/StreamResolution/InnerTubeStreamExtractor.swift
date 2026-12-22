@@ -60,7 +60,7 @@ actor InnerTubeStreamExtractor {
     private var excluded: [String: [String: Date]] = [:]
     /// Clients whose URLs keep failing the probe across tracks, and until when. See `noteProbe`.
     private var benchedUntil: [String: Date] = [:]
-    private var consecutiveProbeFailures: [String: Int] = [:]
+    private var consecutiveFailures: [String: Int] = [:]
 
     static let excludeDuration: TimeInterval = 10 * 60
     static let benchDuration: TimeInterval = 10 * 60
@@ -168,7 +168,9 @@ actor InnerTubeStreamExtractor {
                 let formats = response.audioFormats
                 if selection.offersContainer(formats) { offered = true }
                 guard let format = selection.pick(from: formats) else {
-                    if response.streamingData?.serverAbrStreamingUrl != nil {
+                    // Direct links in another container say the client works; only this request can't use them.
+                    if response.streamingData?.serverAbrStreamingUrl != nil,
+                       !formats.contains(where: { $0.url != nil || $0.signatureCipher != nil || $0.cipher != nil }) {
                         details.append("\(profile.id): no usable format (SABR-only)")
                         TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) returned SABR-only (no direct/cipher format)", about: videoId)
                         recordClientFailure(profileId: profile.id)
@@ -248,16 +250,16 @@ actor InnerTubeStreamExtractor {
         excluded.removeAll()
         minted.removeAll()
         benchedUntil.removeAll()
-        consecutiveProbeFailures.removeAll()
+        consecutiveFailures.removeAll()
     }
 
     /// Feeds the probe's verdict back. A client whose URLs are refused on three different tracks
     /// in a row sits the walk out for ten minutes, so a whole-catalog regression (ANDROID_VR's
     /// one-minute URLs, today) costs three tracks a wasted request each rather than every track.
-    /// One success clears the count.
+    /// An HTTP 400/404 or a SABR-only answer counts the same way. One success clears the count.
     func noteProbe(profileId: String, ok: Bool) {
         if ok {
-            consecutiveProbeFailures[profileId] = nil
+            consecutiveFailures[profileId] = nil
             benchedUntil[profileId] = nil
             return
         }
@@ -265,11 +267,11 @@ actor InnerTubeStreamExtractor {
     }
 
     private func recordClientFailure(profileId: String) {
-        let failures = (consecutiveProbeFailures[profileId] ?? 0) + 1
-        if consecutiveProbeFailures.count >= Self.maxRemembered { consecutiveProbeFailures.removeAll() }
-        consecutiveProbeFailures[profileId] = failures
+        let failures = (consecutiveFailures[profileId] ?? 0) + 1
+        if consecutiveFailures.count >= Self.maxRemembered { consecutiveFailures.removeAll() }
+        consecutiveFailures[profileId] = failures
         if failures >= Self.benchAfterFailures {
-            streamLog.warning("\(profileId, privacy: .public) benched after \(failures) refused URLs in a row")
+            streamLog.warning("\(profileId, privacy: .public) benched after \(failures) failures in a row")
             TrackLog.w(StreamResolver.logCategory, "YouTube: benching \(profileId) for \(Int(Self.benchDuration / 60))m after \(failures) failures in a row")
             if benchedUntil.count >= Self.maxRemembered {
                 let current = now()
@@ -277,7 +279,7 @@ actor InnerTubeStreamExtractor {
                 if benchedUntil.count >= Self.maxRemembered { benchedUntil.removeAll() }
             }
             benchedUntil[profileId] = now().addingTimeInterval(Self.benchDuration)
-            consecutiveProbeFailures[profileId] = 0
+            consecutiveFailures[profileId] = 0
         }
     }
 

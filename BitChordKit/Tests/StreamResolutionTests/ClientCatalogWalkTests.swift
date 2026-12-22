@@ -378,6 +378,19 @@ final class ClientCatalogWalkTests: XCTestCase {
         XCTAssertTrue(mwebBenched)
     }
 
+    func testDirectLinksInAnotherContainerDoNotBenchTheClient() async throws {
+        let youtube = FakeYouTube()
+        let json = #"{"playabilityStatus":{"status":"OK"},"streamingData":{"serverAbrStreamingUrl":"https://r1.googlevideo.com/abr","adaptiveFormats":[{"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","bitrate":130000,"url":"https://r1.googlevideo.com/videoplayback?c=IOS"}]}}"#
+        youtube.answer("IOS", .json(Data(json.utf8)))
+        let extractor = youtube.extractor(catalog: [.ios])
+        for _ in 0..<3 {
+            let outcome = await extractor.extract(videoId: video, selection: .playback(maxKbps: .max), skip: [])
+            guard case .exhausted = outcome else { return XCTFail("\(outcome)") }
+        }
+        let benched = await extractor.isBenched("ios")
+        XCTAssertFalse(benched)
+    }
+
     func testNoncesAreSixteenURLSafeCharacters() {
         let cpn = InnerTubeStreamExtractor.newCpn()
         XCTAssertEqual(cpn.count, 16)

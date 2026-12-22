@@ -177,7 +177,7 @@ public struct StreamClientProfile: Sendable, Hashable, Identifiable {
     public static let iosProducer = StreamClientProfile(
         id: "ios_producer",
         clientName: "IOS_PRODUCER",
-        clientVersion: "0.147.945",
+        clientVersion: StreamPlayerClient.iosProducer.clientVersion,
         clientNameId: "92",
         userAgent: StreamPlayerClient.iosProducer.userAgent,
         endpointHost: "www.youtube.com",

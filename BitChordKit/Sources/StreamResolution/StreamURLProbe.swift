@@ -66,6 +66,7 @@ struct StreamURLProbe: Sendable {
             group.cancelAll()
             guard let verdict = first else {
                 streamLog.warning("probe timed out after \(timeout, privacy: .public)s")
+                TrackLog.w(StreamResolver.logCategory, "probe unreachable: timed out after \(timeout)s", about: videoId)
                 return .unreachable
             }
             return verdict
@@ -110,7 +111,8 @@ struct StreamURLProbe: Sendable {
             TrackLog.w(StreamResolver.logCategory, "probe unreachable: short body (\(received)B) HTTP \(code) range=\(range) c=\(client) ip=\(ipKind)", about: videoId)
             return .unreachable
         } catch {
-            if !(error is CancellationError) {
+            // Cancelled by `probe` when its timeout wins, which it logs itself.
+            if !(error is CancellationError), !Task.isCancelled {
                 streamLog.warning("probe failed: \(error.localizedDescription, privacy: .public)")
                 TrackLog.w(StreamResolver.logCategory, "probe unreachable: \(error.localizedDescription) range=\(range) c=\(client) ip=\(ipKind)", about: videoId)
             }
