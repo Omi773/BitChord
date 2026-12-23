@@ -29,10 +29,12 @@ struct ExtractedStream: Sendable, Equatable {
 /// How a walk over the catalog ended.
 enum ExtractionOutcome: Sendable, Equatable {
     case found(ExtractedStream)
+    case networkBlocked(YouTubeNetworkError)
     /// No client produced a usable stream.
     /// - permanent: a verdict about the track, when the answers support one.
     /// - offered: whether any client listed a format of the wanted container at all.
-    case exhausted(permanent: PermanentReason?, offered: Bool, detail: String)
+    /// - unavailable: some client called it unavailable (UNPLAYABLE or ERROR, no specific reason) or region-locked.
+    case exhausted(permanent: PermanentReason?, offered: Bool, detail: String, unavailable: Bool)
 }
 
 /// Walks the client catalog for one videoId and returns the first usable stream. Port of
@@ -42,6 +44,7 @@ enum ExtractionOutcome: Sendable, Equatable {
 /// Also the memory of what it minted: each URL's exact headers (so the media fetch is dressed
 /// as the client that asked) and which client to bench when googlevideo refuses one mid-play.
 actor InnerTubeStreamExtractor {
+    private let networkBlock: YouTubeNetworkBlock
     private let session: URLSession
     private let catalog: [StreamClientProfile]
     private let visitorData: StreamVisitorDataStore
@@ -57,7 +60,7 @@ actor InnerTubeStreamExtractor {
     private var excluded: [String: [String: Date]] = [:]
     /// Clients whose URLs keep failing the probe across tracks, and until when. See `noteProbe`.
     private var benchedUntil: [String: Date] = [:]
-    private var consecutiveProbeFailures: [String: Int] = [:]
+    private var consecutiveFailures: [String: Int] = [:]
 
     static let excludeDuration: TimeInterval = 10 * 60
     static let benchDuration: TimeInterval = 10 * 60
@@ -69,8 +72,10 @@ actor InnerTubeStreamExtractor {
     init(
         session: URLSession, catalog: [StreamClientProfile], visitorData: StreamVisitorDataStore,
         cipher: StreamCipherSolver?, poTokens: StreamPoTokenProvider?, auth: StreamAuthProvider?,
-        language: @escaping @Sendable () -> String, now: @escaping @Sendable () -> Date
+        language: @escaping @Sendable () -> String, now: @escaping @Sendable () -> Date,
+        networkBlock: YouTubeNetworkBlock = .shared
     ) {
+        self.networkBlock = networkBlock
         self.session = session
         self.catalog = catalog
         self.visitorData = visitorData
@@ -84,11 +89,25 @@ actor InnerTubeStreamExtractor {
     /// The first client in the catalog, not excluded or skipped, whose answer holds a usable
     /// format for `selection`.
     func extract(videoId: String, selection: StreamSelection, skip: Set<String>) async -> ExtractionOutcome {
+        let probe: UUID?
+        do { probe = try await networkBlock.beginPlayer() }
+        catch let error as YouTubeNetworkError { return .networkBlocked(error) }
+        catch { return .exhausted(permanent: nil, offered: false, detail: error.localizedDescription, unavailable: false) }
+        let outcome = await walk(videoId: videoId, selection: selection, skip: skip, probe: probe)
+        await networkBlock.playerFailed(probe: probe)
+        if case .exhausted = outcome, let retryAt = await networkBlock.cooldown {
+            return .networkBlocked(.blocked(retryAt: retryAt))
+        }
+        return outcome
+    }
+
+    private func walk(videoId: String, selection: StreamSelection, skip: Set<String>, probe: UUID?) async -> ExtractionOutcome {
         let authSession = await auth?.streamAuthSession()
         let ruledOut = excludedClients(for: videoId).union(skip)
         var permanent: [PermanentReason] = []
         var answers = 0
         var offered = false
+        var unavailable = false
         var refreshedVisitorData = false
         var timeouts = 0
         var details: [String] = []
@@ -107,7 +126,10 @@ actor InnerTubeStreamExtractor {
             }
             let response: PlayerResponse
             do {
+                try await networkBlock.checkPlayer(probe: probe)
                 response = try await requestPlayer(profile, videoId: videoId, auth: authSession)
+            } catch let error as YouTubeNetworkError {
+                return .networkBlocked(error)
             } catch {
                 details.append("\(profile.id): \(error.localizedDescription)")
                 streamLog.warning("\(profile.id, privacy: .public) player request failed for \(videoId, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -136,14 +158,25 @@ actor InnerTubeStreamExtractor {
                 }
             case .refused(let why):
                 details.append("\(profile.id): \(why)")
+                TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) refused: \(why)", about: videoId)
+                if response.playabilityStatus?.status == "UNPLAYABLE" { unavailable = true }
             case .permanent(let reason):
                 details.append("\(profile.id): \(reason)")
                 permanent.append(reason)
+                if reason == .geoBlocked || reason == .removed { unavailable = true }
             case .playable:
                 let formats = response.audioFormats
                 if selection.offersContainer(formats) { offered = true }
                 guard let format = selection.pick(from: formats) else {
-                    details.append("\(profile.id): no usable format")
+                    // Direct links in another container say the client works; only this request can't use them.
+                    if response.streamingData?.serverAbrStreamingUrl != nil,
+                       !formats.contains(where: { $0.url != nil || $0.signatureCipher != nil || $0.cipher != nil }) {
+                        details.append("\(profile.id): no usable format (SABR-only)")
+                        TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) returned SABR-only (no direct/cipher format)", about: videoId)
+                        recordClientFailure(profileId: profile.id)
+                    } else {
+                        details.append("\(profile.id): no usable format")
+                    }
                     break
                 }
                 do {
@@ -159,7 +192,7 @@ actor InnerTubeStreamExtractor {
         }
         return .exhausted(
             permanent: Self.verdict(permanent, answers: answers), offered: offered,
-            detail: details.isEmpty ? "no client to ask" : details.joined(separator: "; ")
+            detail: details.isEmpty ? "no client to ask" : details.joined(separator: "; "), unavailable: unavailable
         )
     }
 
@@ -217,32 +250,41 @@ actor InnerTubeStreamExtractor {
         excluded.removeAll()
         minted.removeAll()
         benchedUntil.removeAll()
-        consecutiveProbeFailures.removeAll()
+        consecutiveFailures.removeAll()
     }
 
     /// Feeds the probe's verdict back. A client whose URLs are refused on three different tracks
     /// in a row sits the walk out for ten minutes, so a whole-catalog regression (ANDROID_VR's
     /// one-minute URLs, today) costs three tracks a wasted request each rather than every track.
-    /// One success clears the count.
+    /// An HTTP 400/404 or a SABR-only answer counts the same way. One success clears the count.
     func noteProbe(profileId: String, ok: Bool) {
         if ok {
-            consecutiveProbeFailures[profileId] = nil
+            consecutiveFailures[profileId] = nil
             benchedUntil[profileId] = nil
             return
         }
-        let failures = (consecutiveProbeFailures[profileId] ?? 0) + 1
-        if consecutiveProbeFailures.count >= Self.maxRemembered { consecutiveProbeFailures.removeAll() }
-        consecutiveProbeFailures[profileId] = failures
+        recordClientFailure(profileId: profileId)
+    }
+
+    private func recordClientFailure(profileId: String) {
+        let failures = (consecutiveFailures[profileId] ?? 0) + 1
+        if consecutiveFailures.count >= Self.maxRemembered { consecutiveFailures.removeAll() }
+        consecutiveFailures[profileId] = failures
         if failures >= Self.benchAfterFailures {
-            streamLog.warning("\(profileId, privacy: .public) benched after \(failures) refused URLs in a row")
+            streamLog.warning("\(profileId, privacy: .public) benched after \(failures) failures in a row")
+            TrackLog.w(StreamResolver.logCategory, "YouTube: benching \(profileId) for \(Int(Self.benchDuration / 60))m after \(failures) failures in a row")
             if benchedUntil.count >= Self.maxRemembered {
                 let current = now()
                 benchedUntil = benchedUntil.filter { $0.value > current }
                 if benchedUntil.count >= Self.maxRemembered { benchedUntil.removeAll() }
             }
             benchedUntil[profileId] = now().addingTimeInterval(Self.benchDuration)
-            consecutiveProbeFailures[profileId] = 0
+            consecutiveFailures[profileId] = 0
         }
+    }
+
+    private static func isUnusableClientStatus(_ status: Int) -> Bool {
+        status == 400 || status == 404
     }
 
     func isBenched(_ profileId: String) -> Bool {
@@ -298,14 +340,23 @@ actor InnerTubeStreamExtractor {
         let poToken = await poTokenIfUseful(for: profile, videoId: videoId, visitorData: visitor)
         let request = try Self.playerRequest(
             profile: profile, clientVersion: clientVersion, videoId: videoId, visitorData: visitor,
-            signatureTimestamp: signatureTimestamp, auth: sessionAuth, poToken: poToken,
+            signatureTimestamp: signatureTimestamp, auth: sessionAuth,
             language: language(), cpn: Self.newCpn(), now: now(), embed: embed
         )
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
+            if YouTubeNetworkBlock.isBlock(status: status, url: response.url, body: data) {
+                throw await networkBlock.recordBlock(body: data)
+            }
+            if Self.isUnusableClientStatus(status) {
+                let snippet = String(decoding: data.prefix(200), as: UTF8.self).replacingOccurrences(of: "\n", with: " ")
+                TrackLog.w(StreamResolver.logCategory, "YouTube: \(profile.id) player HTTP \(status): \(snippet)", about: videoId)
+                recordClientFailure(profileId: profile.id)
+            }
             throw StreamResolutionError.noPlayableStream(detail: "\(profile.clientName) player HTTP \(status)")
         }
+        await networkBlock.playerSucceeded()
         var decoded = try PlayerResponse.decode(data)
         if let poToken { decoded.attachedPoToken = poToken }
         return decoded
@@ -334,6 +385,9 @@ actor InnerTubeStreamExtractor {
         request.setValue("en-us,en;q=0.5", forHTTPHeaderField: "Accept-Language")
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if YouTubeNetworkBlock.isBlock(status: status, url: response.url, body: data) {
+            throw await networkBlock.recordBlock(body: data)
+        }
         guard status == 200, let html = String(data: data, encoding: .utf8) else {
             throw StreamResolutionError.noPlayableStream(detail: "embed page HTTP \(status)")
         }
@@ -410,7 +464,7 @@ actor InnerTubeStreamExtractor {
     /// The `player` request exactly as this client would send it.
     static func playerRequest(
         profile: StreamClientProfile, clientVersion: String, videoId: String, visitorData: String?,
-        signatureTimestamp: Int?, auth: StreamAuthSession?, poToken: StreamPoToken?, language: String,
+        signatureTimestamp: Int?, auth: StreamAuthSession?, language: String,
         cpn: String, now: Date, embed: EmbedConfig? = nil
     ) throws -> URLRequest {
         var client: [String: Any] = [
@@ -468,7 +522,6 @@ actor InnerTubeStreamExtractor {
             if let flags = embed?.encryptedHostFlags { playback["encryptedHostFlags"] = flags }
             body["playbackContext"] = ["contentPlaybackContext": playback]
         }
-        if let poToken { body["serviceIntegrityDimensions"] = ["poToken": poToken.playerRequestToken] }
 
         var components = URLComponents()
         components.scheme = "https"

@@ -13,6 +13,7 @@ For UI changes.
 
 **Checklist**
 
+- [ ] The base branch is `nightly`
 - [ ] One change per pull request, no unrelated reformatting
 - [ ] No signing team, bundle identifiers, app group or API keys committed
 - [ ] Differences from the Android app are explained above
