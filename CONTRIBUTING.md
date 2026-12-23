@@ -12,14 +12,26 @@ BitChord for iOS is a port of [BitChord for Android](https://github.com/kushagra
 
 ## Branches and pull requests
 
-Pull requests target `main`.
+Pull requests target `nightly`.
+
+- `nightly` is the released app plus the contributions accepted since. It is the default branch, so a new fork starts from it.
+- `main` is the code of the latest release. It changes only when a version ships.
 
 - Fork the repository and create a branch with a descriptive name, for example `fix/lyrics-offset` or `docs/build-steps`.
 - Keep each pull request to one change. Do not mix refactors, reformatting or unrelated fixes into it.
-- Keep your branch up to date with `main`.
+- Keep your branch up to date with `nightly`.
 - Describe what changed and why, and how you tested it. For UI changes, add screenshots or a short screen recording from a simulator or device.
 - Do not commit your signing team, bundle identifiers, app group or API keys.
 - Respond to review comments and keep the discussion on the code.
+
+### What happens to your pull request
+
+1. A maintainer reads it and starts the test run. Runs on pull requests from forks wait for that approval.
+2. Review comments follow, if there are any. Leave "Allow edits by maintainers" on, so small fixes can go straight onto your branch.
+3. It is tested together with the work planned for the next release, then merged into `nightly` with you as the author.
+4. It ships in the next release, when `nightly` reaches `main`.
+
+Some of the next release is developed outside this repository and arrives here when the version ships. If your change overlaps with it, the maintainers sort out the conflict.
 
 ### Commit messages
 
