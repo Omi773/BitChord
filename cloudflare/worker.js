@@ -1,4 +1,4 @@
-const REPO = "https://raw.githubusercontent.com/Omi773/BitChord/nightly";
+const REPO = "https://raw.githubusercontent.com/Omi773/BitChord/Main";
 const ALLOWED = new Set(["/", "/index.html", "/source.json", "/health", "/icon.png"]);
 
 export default {
