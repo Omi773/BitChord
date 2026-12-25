@@ -10,7 +10,7 @@
 
 <br/>
 
-[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fbitchord.zolsia.com%2Fsource.json&query=%24.apps%5B0%5D.versions%5B0%5D.version&label=version&style=for-the-badge&labelColor=0d1117&color=e5404f)](#install)
+[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fomishkdr.cv%2Fsource.json&query=%24.apps%5B0%5D.versions%5B0%5D.version&label=version&style=for-the-badge&labelColor=0d1117&color=e5404f)](#install)
 [![License](https://img.shields.io/github/license/maanya145/BitChord-iOS?style=for-the-badge&labelColor=0d1117)](LICENSE)
 [![Platform](https://img.shields.io/badge/iOS-17%2B-0d1117?style=for-the-badge)](#requirements)
 
@@ -97,7 +97,7 @@ BitChord is distributed as an IPA through a sideloading source.
 2. Add this source:
 
    ```
-   https://bitchord.zolsia.com/source.json
+   https://omishkdr.cv/source.json
    ```
 
 3. Install BitChord from the source.
