@@ -24,8 +24,11 @@ struct QueuePanel: View {
 
     var body: some View {
         let sections = player.sections
-        let upcomingSongs = (sections.pinned + sections.user + sections.context + sections.autoplay)
-            .sorted { $0.timelineIndex < $1.timelineIndex }.map(\.song)
+        let upcomingRows = sections.pinned + sections.user + sections.context + sections.autoplay
+        let orderedUpcomingRows = upcomingRows.sorted { left, right in
+            left.timelineIndex < right.timelineIndex
+        }
+        let upcomingSongs = orderedUpcomingRows.map { $0.song }
         let shareText = QueueShareSnapshot.text(nowPlaying: sections.nowPlaying?.song, upcoming: upcomingSongs)
         let showHistory = player.settings.showQueueHistory
         let locked = player.controlsLocked
@@ -57,7 +60,7 @@ struct QueuePanel: View {
                         .accessibilityIdentifier("queue.undoClear")
                 }
             }
-            if let duration = QueueUpcomingDuration.totalText(for: sections.pinned + sections.user + sections.context + sections.autoplay) {
+            if let duration = QueueUpcomingDuration.totalText(for: upcomingSongs) {
                 Text("\(L10n.upcomingQueueDuration) · \(duration)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white.opacity(0.58))
@@ -523,7 +526,7 @@ private struct QueuePinAccessibilityAction: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if isAvailable {
-            content.accessibilityAction(named: Text(title), action: action)
+            content.accessibilityAction(named: Text(title)) { action() }
         } else {
             content
         }
@@ -537,7 +540,7 @@ private struct QueueSourceAccessibilityAction: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if isAvailable {
-            content.accessibilityAction(named: Text(L10n.openQueueSource), action: action)
+            content.accessibilityAction(named: Text(L10n.openQueueSource)) { action() }
         } else {
             content
         }

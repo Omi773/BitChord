@@ -227,7 +227,7 @@ private struct AddonHealthDetailsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            detailRow(L10n.tr("addon_version"), value: details?.manifest?.version.nonBlank ?? "—")
+            detailRow(L10n.tr("addon_version"), value: manifestVersion)
             Text(L10n.tr("addon_capabilities"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -279,6 +279,12 @@ private struct AddonHealthDetailsView: View {
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var manifestVersion: String {
+        guard let version = details?.manifest?.version.trimmingCharacters(in: .whitespacesAndNewlines),
+              !version.isEmpty else { return "—" }
+        return version
     }
 
     private var connectionMessage: String {

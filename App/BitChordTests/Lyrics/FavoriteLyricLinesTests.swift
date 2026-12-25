@@ -13,7 +13,7 @@ final class FavoriteLyricLinesTests: XCTestCase {
         let song = Song(videoId: "favorite-song", title: "Favorite song", artist: "Artist")
         let line = LyricLine(timeMs: 12_345, text: "A line worth keeping")
 
-        store.toggle(song: song, line: line)
+        store.toggleFavoriteLine(song: song, line: line)
         XCTAssertEqual(store.lines.count, 1)
         XCTAssertTrue(store.contains(songId: song.videoId, timeMs: 12_345, text: line.text))
 
@@ -30,7 +30,7 @@ final class FavoriteLyricLinesTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = FavoriteLyricLinesStore(defaults: defaults)
-        store.toggle(song: Song(videoId: "untimed-song", title: "Untimed song", artist: "Artist"), line: LyricLine(timeMs: 0, text: "Plain lyric"))
+        store.toggleFavoriteLine(song: Song(videoId: "untimed-song", title: "Untimed song", artist: "Artist"), line: LyricLine(timeMs: 0, text: "Plain lyric"))
         XCTAssertNil(store.lines.first?.timeMs)
     }
 }

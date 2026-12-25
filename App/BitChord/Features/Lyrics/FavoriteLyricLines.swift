@@ -1,5 +1,6 @@
 import BitChordCore
 import Foundation
+import Lyrics
 import Observation
 
 struct FavoriteLyricLine: Codable, Hashable, Identifiable {
@@ -32,7 +33,7 @@ final class FavoriteLyricLinesStore {
         lines.contains { $0.song.videoId == songId && $0.timeMs == timeMs && $0.text == text }
     }
 
-    func toggle(song: Song, line: LyricLine) {
+    func toggleFavoriteLine(song: Song, line: LyricLine) {
         if let index = lines.firstIndex(where: { $0.song.videoId == song.videoId && $0.timeMs == (line.timeMs > 0 ? line.timeMs : nil) && $0.text == line.text }) {
             lines.remove(at: index)
         } else {

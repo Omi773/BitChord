@@ -59,7 +59,8 @@ final class SourcesModel {
     }
 
     private func updateLabelIfNeeded(_ manifest: AddonManifest?, configID: String) {
-        guard let name = manifest?.displayName.nonBlank,
+        guard let name = manifest?.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty,
               let current = registry.config(configID), name != current.label else { return }
         var updated = current
         updated.label = name

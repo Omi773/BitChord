@@ -155,7 +155,7 @@ struct LyricsPanel: View {
 enum LyricsSearch {
     static func matchingIndices(in lines: [LyricLine], query: String) -> [Int] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return lines.indices.filter { !$0.isGap } }
+        guard !query.isEmpty else { return lines.indices.filter { !lines[$0].isGap } }
         return lines.indices.filter { !lines[$0].isGap && lines[$0].text.localizedCaseInsensitiveContains(query) }
     }
 
@@ -336,7 +336,7 @@ struct LyricsPanelContent: View {
                 if let line = focusedLyricLine, let song = player?.currentSong {
                     let saved = favoriteLines.contains(songId: song.videoId, timeMs: line.timeMs > 0 ? line.timeMs : nil, text: line.text)
                     Button {
-                        favoriteLines.toggle(song: song, line: line)
+                        favoriteLines.toggleFavoriteLine(song: song, line: line)
                     } label: {
                         Image(systemName: saved ? "bookmark.fill" : "bookmark")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
@@ -372,7 +372,7 @@ struct LyricsPanelContent: View {
                         searchQuery = ""
                         searchActive = false
                         model.browsing = false
-                        seek(to: lines[index].timeMs)
+                        onSeek(lines[index].timeMs)
                     } label: {
                         LyricsSearch.highlighted(lines[index].text, query: query)
                             .font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)

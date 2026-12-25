@@ -151,7 +151,7 @@ final class QueuePanelTests: XCTestCase {
         let current = Song(videoId: "current", title: "Now", artist: "Singer")
         let first = Song(videoId: "up-1", title: "First", artist: "Artist A", playbackSource: "Summer Mix",
                          playbackSourceType: .browse, playbackSourceId: "private-id")
-        let second = Song(videoId: "up-2", title: "Second", artist: "Artist B", albumName: "Record", albumId: "MPREb_record")
+        let second = Song(videoId: "up-2", title: "Second", artist: "Artist B", albumId: "MPREb_record", albumName: "Record")
         let snapshot = QueueShareSnapshot.text(nowPlaying: current, upcoming: [first, second])
         XCTAssertEqual(snapshot,
                        "Now playing:\nNow — Singer\n\nUp next:\n1. First — Artist A\n   Source: Summer Mix\n2. Second — Artist B\n   Source: Record")
@@ -189,7 +189,7 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertEqual(QueueRowDetails.sourceTitle(for: browseSong), "Mix")
         XCTAssertEqual(QueueRowDetails.destination(for: browseSong), .playlist(browseId: "VLmix", seed: nil))
 
-        let albumSong = Song(videoId: "album", title: "Track", artist: "Artist", albumName: "Record", albumId: "MPREb_record")
+        let albumSong = Song(videoId: "album", title: "Track", artist: "Artist", albumId: "MPREb_record", albumName: "Record")
         XCTAssertEqual(QueueRowDetails.destination(for: albumSong), .album(browseId: "MPREb_record", seed: nil))
 
         let queueSong = Song(videoId: "queue", title: "Track", artist: "Artist", playbackSource: "Queue", playbackSourceType: .queue)
