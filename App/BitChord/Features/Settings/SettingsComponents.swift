@@ -264,7 +264,7 @@ struct SettingsSliderRow: View {
 /// The trailing chevron of a row that opens something. Mirrors itself right to left.
 struct SettingsChevron: View {
     var body: some View {
-        Image(systemName: "chevron.forward")
+        Image(systemName: AppSymbol.chevronForward)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.tertiary)
             .accessibilityHidden(true)
@@ -368,7 +368,7 @@ struct SettingsChoiceSheet<Value: Hashable>: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if option.value == selected {
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: AppSymbol.check)
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(Color.accentColor)
                                         .accessibilityHidden(true)

@@ -147,6 +147,55 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertEqual(QueuePanelMove.timelineMove(rows: rows, offsets: [0], destination: 9)?.to, 7)
     }
 
+    func testQueueSnapshotContainsOnlyCurrentAndUpcomingTracksInPlaybackOrder() {
+        let current = Song(videoId: "current", title: "Now", artist: "Singer")
+        let first = Song(videoId: "up-1", title: "First", artist: "Artist A", playbackSource: "Summer Mix",
+                         playbackSourceType: .browse, playbackSourceId: "private-id")
+        let second = Song(videoId: "up-2", title: "Second", artist: "Artist B", albumName: "Record", albumId: "MPREb_record")
+        let snapshot = QueueShareSnapshot.text(nowPlaying: current, upcoming: [first, second])
+        XCTAssertEqual(snapshot,
+                       "Now playing:\nNow — Singer\n\nUp next:\n1. First — Artist A\n   Source: Summer Mix\n2. Second — Artist B\n   Source: Record")
+        XCTAssertFalse(snapshot?.contains("private-id") ?? true, "share text contains labels, never browse ids")
+        XCTAssertNil(QueueShareSnapshot.text(nowPlaying: nil, upcoming: []))
+    }
+
+    func testUpcomingQueueDurationRequiresEveryTrackAndUpdatesByTrackList() {
+        let first = Song(videoId: "length-a", title: "A", artist: "Artist", durationText: "1:05")
+        let second = Song(videoId: "length-b", title: "B", artist: "Artist", durationText: "2:10")
+        XCTAssertEqual(QueueUpcomingDuration.totalText(for: [first, second]), "3:15")
+        XCTAssertEqual(QueueUpcomingDuration.totalText(for: [second]), "2:10")
+        XCTAssertNil(QueueUpcomingDuration.totalText(for: []))
+        XCTAssertNil(QueueUpcomingDuration.totalText(for: [first, Song(videoId: "unknown", title: "Unknown", artist: "Artist")]))
+        XCTAssertNil(QueueUpcomingDuration.totalText(for: [first, Song(videoId: "bad", title: "Bad", artist: "Artist", durationText: "unknown")]))
+    }
+
+    func testUpcomingRowDetailsShowSourceAndDurationOnlyWhenAvailable() {
+        let sourced = Song(videoId: "details", title: "Track", artist: "Artist", durationText: "3:42",
+                           playbackSource: "Evening Mix")
+        XCTAssertEqual(QueueRowDetails.subtitle(for: sourced), "Artist · Evening Mix")
+        XCTAssertEqual(QueueRowDetails.duration(for: sourced), "3:42")
+
+        let albumOnly = Song(videoId: "album-details", title: "Track", artist: "Artist", albumName: "Record")
+        XCTAssertEqual(QueueRowDetails.subtitle(for: albumOnly), "Artist · Record")
+        XCTAssertNil(QueueRowDetails.duration(for: albumOnly))
+
+        let noSource = Song(videoId: "no-source", title: "Track", artist: "Artist")
+        XCTAssertEqual(QueueRowDetails.subtitle(for: noSource), "Artist")
+    }
+
+    func testQueueSourceDestinationUsesBrowseOriginOrAlbumFallback() {
+        let browseSong = Song(videoId: "source", title: "Track", artist: "Artist", playbackSource: "Mix",
+                              playbackSourceType: .browse, playbackSourceId: "VLmix")
+        XCTAssertEqual(QueueRowDetails.sourceTitle(for: browseSong), "Mix")
+        XCTAssertEqual(QueueRowDetails.destination(for: browseSong), .playlist(browseId: "VLmix", seed: nil))
+
+        let albumSong = Song(videoId: "album", title: "Track", artist: "Artist", albumName: "Record", albumId: "MPREb_record")
+        XCTAssertEqual(QueueRowDetails.destination(for: albumSong), .album(browseId: "MPREb_record", seed: nil))
+
+        let queueSong = Song(videoId: "queue", title: "Track", artist: "Artist", playbackSource: "Queue", playbackSourceType: .queue)
+        XCTAssertNil(QueueRowDetails.destination(for: queueSong))
+    }
+
     func testTheUserJumpsReordersRemovesAndClearsTheirQueue() async throws {
         let harness = PlayerHarness(test: self)
         let player = harness.player
@@ -443,6 +492,36 @@ final class AudioPipelineDialogTests: XCTestCase {
         XCTAssertFalse(cleanMarks.contains("nowPlaying.pipelineSheet.altered"), "\(cleanMarks)")
     }
 
+    func testOutputSampleRateRefreshesWhilePipelineSheetIsOpen() async {
+        await enableAccessibilityTree()
+        let status = AudioOutputStatus.shared
+        status.reset()
+        status.publishRoute(ports: [], hardwareSampleRateHz: 44_100, outputChannels: 2)
+        let settings = makeTestSettings()
+        settings.loudnessNormalization = false
+        settings.playbackSpeed = 1
+        let stats = lossless()
+        let dsp = PlayerPipelineWording.dspSettings(settings, signalPath: .bitTransparent)
+        let host = hostAndLayOut(AudioPipelineSheet(
+            makePipeline: { AudioPipeline.build(stats: stats, output: status.current, dsp: dsp) },
+            isPlaying: false
+        ).background(Color.black))
+        defer {
+            host.view.window?.isHidden = true
+            status.reset()
+        }
+
+        let initialLabels = await renderedLabelsSettling(host)
+        XCTAssertTrue(initialLabels.contains { $0.contains("44100 Hz") }, "initial output rate: \(initialLabels)")
+
+        status.publishRoute(ports: [], hardwareSampleRateHz: 96_000, outputChannels: 2)
+        for _ in 0..<20 {
+            if host.view.renderedLabels.contains(where: { $0.contains("96000 Hz") }) { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(host.view.renderedLabels.contains { $0.contains("96000 Hz") }, "refreshed output rate: \(host.view.renderedLabels)")
+    }
+
     /// The identifiers the sheet drew: it names itself altered or not, and the accessibility tree
     /// takes a few run-loop turns to report them.
     private func sheetMarks(_ pipeline: AudioPipeline) async -> Set<String> {
@@ -524,6 +603,8 @@ final class SleepTimerTests: XCTestCase {
         let labels = await renderedLabelsSettling(host)
         XCTAssertTrue(labels.contains { $0.contains(L10n.afterThisSong) }, "\(labels)")
         XCTAssertTrue(labels.contains { $0.contains(L10n.turnOffTimer) }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(L10n.minuteCount(15)) }, "15-minute preset is directly available: \(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(L10n.oneHour) }, "one-hour preset is directly available: \(labels)")
     }
 }
 

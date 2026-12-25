@@ -219,9 +219,11 @@ final class FakeRadioSource: AutoplayRadioSource, @unchecked Sendable {
 final class FakeRemoteCommandCenter: RemoteCommandRegistering {
     private var handler: ((RemoteCommand) -> RemoteCommandResult)?
     private(set) var feedback: (liked: Bool, disliked: Bool) = (false, false)
+    private(set) var availability = RemoteCommandAvailability.unavailable
 
     func activate(handler: @escaping @MainActor (RemoteCommand) -> RemoteCommandResult) { self.handler = handler }
     func deactivate() { handler = nil }
+    func updateAvailability(_ availability: RemoteCommandAvailability) { self.availability = availability }
     func updateFeedback(isLiked: Bool, isDisliked: Bool) { feedback = (isLiked, isDisliked) }
 
     @discardableResult

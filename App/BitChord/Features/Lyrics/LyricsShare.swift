@@ -234,12 +234,12 @@ struct LyricsPickBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            PickAction(title: L10n.cancel, symbol: "xmark", accent: false, enabled: true) {
+            PickAction(title: L10n.cancel, symbol: AppSymbol.close, accent: false, enabled: true) {
                 Haptics.shared.play(.tap)
                 onCancel()
             }
             .accessibilityIdentifier("lyrics.pick.cancel")
-            PickAction(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: shareEnabled) {
+            PickAction(title: L10n.share, symbol: AppSymbol.share, accent: true, enabled: shareEnabled) {
                 Haptics.shared.play(.select)
                 onShare()
             }

@@ -45,18 +45,23 @@ enum WidgetTransport {
             _ = player.toggleLike()
         case .shuffle:
             player.toggleShuffle()
-            publishQueueShape(of: player, to: defaults, reload: reloadWidgets)
         }
+        publishCurrentSnapshot(of: player, to: defaults, reload: reloadWidgets)
     }
 
-    /// Shuffle changes the widget's face (the 4×1's Shuffle, and which ends of the queue are
-    /// dimmed). WidgetSnapshotObserver picks that up on its next main-actor turn, but the widget
-    /// redraws as soon as the intent returns, so the snapshot is written here synchronously too.
-    static func publishQueueShape(of player: PlayerController, to defaults: UserDefaults?, reload: Bool) {
-        guard var snapshot = NowPlayingSnapshot.load(from: defaults) else { return }
-        snapshot.shuffleEnabled = player.shuffleEnabled
-        snapshot.hasNext = player.hasNext
-        snapshot.hasPrevious = player.hasPrevious
+    /// The widget intent returns before the observer's next main-actor turn. Publish the queue's
+    /// current item and transport state first, so a timeline reload cannot briefly draw stale data.
+    private static func publishCurrentSnapshot(of player: PlayerController, to defaults: UserDefaults?, reload: Bool) {
+        let previous = NowPlayingSnapshot.load(from: defaults)
+        guard var snapshot = WidgetSnapshotObserver.snapshot(of: player) else {
+            guard previous != nil else { return }
+            NowPlayingSnapshot.clear(from: defaults)
+            if reload { WidgetCenter.shared.reloadAllTimelines() }
+            return
+        }
+        if previous?.videoId == snapshot.videoId {
+            snapshot.artworkFileName = previous?.artworkFileName
+        }
         snapshot.save(to: defaults)
         if reload { WidgetCenter.shared.reloadAllTimelines() }
     }

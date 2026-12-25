@@ -23,7 +23,7 @@ struct EqualizerScreen: View {
         let enabled = settings.equalizerEnabled
         List {
             SettingsGroup(footer: L10n.equalizerFooter, topSpacing: 8) {
-                SettingsToggleRow(symbol: "slider.horizontal.3", title: L10n.equalizer, isOn: Binding(
+                SettingsToggleRow(symbol: AppSymbol.equalizer, title: L10n.equalizer, isOn: Binding(
                     get: { settings.equalizerEnabled },
                     set: { on in
                         Haptics.shared.play(on ? .toggleOn : .toggleOff)
@@ -109,7 +109,7 @@ struct EqualizerScreen: View {
     private var manualSections: some View {
         @Bindable var settings = settings
         SettingsGroup {
-            SettingsRow(symbol: "waveform", title: L10n.equalizerPreset,
+            SettingsRow(symbol: AppSymbol.waveform, title: L10n.equalizerPreset,
                         value: EqualizerMath.preset(of: settings.equalizerBands).settingsLabel) {
                 pickingPreset = true
             }
@@ -257,7 +257,7 @@ private struct EqualizerChoiceRow: View {
                 Text(label).foregroundStyle(.primary)
                 Spacer()
                 if selected {
-                    Image(systemName: "checkmark")
+                    Image(systemName: AppSymbol.check)
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.accentColor)
                         .accessibilityHidden(true)

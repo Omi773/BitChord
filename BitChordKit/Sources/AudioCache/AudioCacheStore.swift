@@ -161,9 +161,9 @@ actor AudioCacheStore {
     private var capacityReading: (at: Date, available: Int64, cacheSize: Int64)?
     private var openFiles: [AudioCacheKey] = []
     private var flushTask: Task<Void, Never>?
-    /// The index load, started in ``init`` so construction never blocks on entry files. Every
-    /// public method awaits it before touching state, so nobody sees a half-loaded index.
-    private var loadTask: Task<Void, Never>? = nil
+    /// The index load, started by the first operation. Every public method awaits it before touching
+    /// state, so nobody sees a half-loaded index.
+    private var loadTask: Task<Void, Never>?
 
     nonisolated var unownedExecutor: UnownedSerialExecutor {
         executorQueue.asUnownedSerialExecutor()
@@ -180,10 +180,7 @@ actor AudioCacheStore {
             headBudgetBytes: configuration.headBudgetBytes
         )
         try FileManager.default.createDirectory(at: configuration.directory, withIntermediateDirectories: true)
-        // Reconcile the index off the caller's thread. Every public method awaits ``ensureLoaded``
-        // before touching cache state, so nobody sees a half-loaded index, and a read, write or
-        // eviction issued right after ``init`` waits for the load rather than racing it.
-        loadTask = Task { await loadIndex() }
+        // The first public operation starts index reconciliation through ``ensureLoaded``.
     }
 
     /// The rest of what ``init`` used to do synchronously: walk the directory, decode each index
@@ -211,6 +208,7 @@ actor AudioCacheStore {
 
     /// Waits until the index has been loaded from disk. Idempotent: the same task is awaited.
     private func ensureLoaded() async {
+        if loadTask == nil { loadTask = Task { loadIndex() } }
         await loadTask?.value
     }
 

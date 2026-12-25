@@ -183,7 +183,7 @@ enum PlayerOutputLabel {
     static func symbol(for kind: AudioRouting.Kind, idiom: UIUserInterfaceIdiom) -> String {
         switch kind {
         case .phone: return isPad(idiom) ? "ipad" : "iphone"
-        case .wired: return "headphones"
+        case .wired: return AppSymbol.headphones
         case .usb: return "cable.connector"
         case .bluetooth: return "hifispeaker"
         case .hdmi: return "tv"
@@ -211,8 +211,8 @@ extension AudioPipeline.StageKind {
         switch self {
         case .trackInfo: return "doc"
         case .decoder: return "cpu"
-        case .resampler: return "slider.horizontal.3"
-        case .dsp: return "waveform"
+        case .resampler: return AppSymbol.tune
+        case .dsp: return AppSymbol.waveform
         case .outputDevice: return "speaker.wave.2"
         }
     }

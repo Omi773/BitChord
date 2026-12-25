@@ -261,6 +261,10 @@ enum L10n {
     static var clearName: String { tr("clear_name") }
     /// Clear search
     static var clearSearch: String { tr("clear_search") }
+    /// Search lyrics
+    static var searchLyrics: String { tr("search_lyrics") }
+    /// No lyrics match this search
+    static var noLyricsSearchResults: String { tr("no_lyrics_search_results") }
     /// Clear song cache
     static var clearSongCache: String { tr("clear_song_cache") }
     /// Frees space used by downloaded audio
@@ -711,6 +715,38 @@ enum L10n {
     static var less: String { tr("less") }
     /// Library
     static var library: String { tr("library") }
+    /// Saved queues
+    static var savedQueues: String { tr("saved_queues") }
+    /// Save a queue
+    static var saveQueue: String { tr("save_queue") }
+    /// Empty state title for saved queues
+    static var savedQueuesEmptyTitle: String { tr("saved_queues_empty_title") }
+    /// Empty state description for saved queues
+    static var savedQueuesEmptyDescription: String { tr("saved_queues_empty_description") }
+    /// Listening insights
+    static var listeningInsights: String { tr("listening_insights") }
+    /// Total listening time
+    static var totalListeningTime: String { tr("total_listening_time") }
+    /// Top tracks
+    static var topTracks: String { tr("top_tracks") }
+    /// Daily listening
+    static var dailyListening: String { tr("daily_listening") }
+    /// Previous month
+    static var previousMonth: String { tr("previous_month") }
+    /// Next month
+    static var nextMonth: String { tr("next_month") }
+    /// No listening on this day
+    static var noDailyListening: String { tr("no_daily_listening") }
+    /// No listening data yet
+    static var insightsEmptyTitle: String { tr("insights_empty_title") }
+    /// Play music to see listening insights here.
+    static var insightsEmptyDescription: String { tr("insights_empty_description") }
+    /// Favorite lyrics
+    static var favoriteLyrics: String { tr("favorite_lyrics") }
+    /// Save lyric line
+    static var saveFavoriteLyric: String { tr("save_favorite_lyric") }
+    /// Remove saved lyric line
+    static var removeFavoriteLyric: String { tr("remove_favorite_lyric") }
     /// Nothing in your library yet
     static var libraryEmpty: String { tr("library_empty") }
     /// Sign in to your Google account to see your liked songs, playlists, and YouTube Music history.
@@ -1341,6 +1377,18 @@ enum L10n {
     static func qualityPerTrack(_ a1: String, _ a2: String) -> String { String(format: tr("quality_per_track"), locale: LanguageBundle.locale, a1, a2) }
     /// Queue
     static var queue: String { tr("queue") }
+    /// Remaining duration of the upcoming queue
+    static var upcomingQueueDuration: String { tr("upcoming_queue_duration") }
+    /// Pinned queue tracks
+    static var pinnedQueue: String { tr("pinned_queue") }
+    /// Pin this track in the queue
+    static var pinQueueTrack: String { tr("pin_queue_track") }
+    /// Unpin this track from the queue
+    static var unpinQueueTrack: String { tr("unpin_queue_track") }
+    /// Undo clearing the queue
+    static var undoQueueClear: String { tr("undo_queue_clear") }
+    /// Open this queue track's source page
+    static var openQueueSource: String { tr("open_queue_source") }
     /// Queued
     static var queued: String { tr("queued") }
     /// %1$s radio started
@@ -1373,6 +1421,10 @@ enum L10n {
     static var removeFromPlaylist: String { tr("remove_from_playlist") }
     /// Remove from queue
     static var removeFromQueue: String { tr("remove_from_queue") }
+    /// Move down in queue
+    static var moveDownInQueue: String { tr("move_down_in_queue") }
+    /// Move up in queue
+    static var moveUpInQueue: String { tr("move_up_in_queue") }
     /// Remove this source
     static var removeSource: String { tr("remove_source") }
     /// Rename

@@ -37,8 +37,8 @@ struct WidgetFace: Equatable {
         isPlaying = snapshot?.isPlaying ?? false
         isLiked = snapshot?.isLiked ?? false
         shuffleEnabled = snapshot?.shuffleEnabled ?? false
-        previousEnabled = snapshot?.hasPrevious ?? false
-        nextEnabled = snapshot?.hasNext ?? false
+        previousEnabled = snapshot.map { !$0.controlsLocked && ($0.hasPrevious || $0.canRestartCurrent) } ?? false
+        nextEnabled = snapshot.map { !$0.controlsLocked && $0.hasNext } ?? false
     }
 
     /// The play/pause glyph follows `playWhenReady` (the snapshot's `isPlaying`), so a tap flips it

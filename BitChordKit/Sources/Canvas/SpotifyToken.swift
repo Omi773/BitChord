@@ -107,7 +107,9 @@ public actor CanvasSpotifyTokenStore {
         }
         let found = await harvest.value
         if harvesting?.task == harvest { harvesting = nil }
-        guard let harvested = found else { return nil }
+        guard let harvested = found,
+              await cookie() == spDc,
+              !Task.isCancelled else { return nil }
 
         cachedAccessToken = harvested.token
         cachedCookie = spDc

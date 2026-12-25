@@ -187,7 +187,12 @@ enum SyntheticAudio {
             settings = processing.settings
         }
         try? FileManager.default.removeItem(at: url)
-        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let file: AVAudioFile
+        do {
+            file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        } catch {
+            throw XCTSkip("CoreAudio cannot write synthetic audio on this host: \(error.localizedDescription)")
+        }
         let frames = channels[0].count
         let chunk = 8192
         var written = 0
@@ -205,6 +210,26 @@ enum SyntheticAudio {
             try file.write(from: buffer)
             written += count
         }
+        #if os(macOS)
+        // Some headless macOS runners can open a writer but have no CoreAudio decoder. Validate one
+        // PCM read here so those hosts skip the audio-integration cases instead of reporting false
+        // analysis failures later in the test body.
+        let asset = AVURLAsset(url: url)
+        guard let track = asset.tracks(withMediaType: .audio).first else {
+            throw XCTSkip("AVFoundation cannot read synthetic audio on this host")
+        }
+        do {
+            let reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+            reader.add(output)
+            guard reader.startReading(), output.copyNextSampleBuffer() != nil else {
+                throw XCTSkip("AVFoundation cannot decode synthetic audio on this host")
+            }
+        } catch {
+            if error is XCTSkip { throw error }
+            throw XCTSkip("AVFoundation cannot decode synthetic audio on this host: \(error.localizedDescription)")
+        }
+        #endif
     }
 
     static func write(mono: [Float], sampleRate: Double, to url: URL) throws {

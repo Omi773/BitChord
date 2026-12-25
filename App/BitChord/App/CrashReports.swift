@@ -35,10 +35,10 @@ final class CrashReports {
         var send: (Data) -> Void = CrashReporter.send(systemReport:)
     }
 
-    init(log: DiagnosticLog = .shared, settings: AppSettings = .shared, defaults: UserDefaults = .standard,
+    init(log: DiagnosticLog = .shared, settings: AppSettings? = nil, defaults: UserDefaults = .standard,
          inbox: String? = CrashReporter.inbox, reporter: Reporter = Reporter()) {
         self.log = log
-        self.settings = settings
+        self.settings = settings ?? AppSettings.shared
         self.defaults = defaults
         self.inbox = inbox
         self.reporter = reporter

@@ -15,10 +15,18 @@ import SwiftUI
 /// Drawn in white over the player's backdrop, and scrolls back to the top on a track change.
 struct QueuePanel: View {
     @Environment(PlayerController.self) private var player
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var hasScrolledOnce = false
+
+    private var reduceMotion: Bool { settings.reduceAnimation || systemReduceMotion }
 
     var body: some View {
         let sections = player.sections
+        let upcomingSongs = (sections.pinned + sections.user + sections.context + sections.autoplay)
+            .sorted { $0.timelineIndex < $1.timelineIndex }.map(\.song)
+        let shareText = QueueShareSnapshot.text(nowPlaying: sections.nowPlaying?.song, upcoming: upcomingSongs)
         let showHistory = player.settings.showQueueHistory
         let locked = player.controlsLocked
         VStack(alignment: .leading, spacing: 4) {
@@ -28,9 +36,32 @@ struct QueuePanel: View {
                     .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                if let shareText {
+                    ShareLink(item: shareText) {
+                        Image(systemName: AppSymbol.share)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.share)
+                    .accessibilityIdentifier("queue.shareSnapshot")
+                }
                 if sections.canClearUserQueue {
                     ClearQueueButton(locked: locked, font: .headline) { clear() }
+                } else if player.canUndoClearQueue {
+                    Button(L10n.undoQueueClear) { undoClear() }
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .accessibilityIdentifier("queue.undoClear")
                 }
+            }
+            if let duration = QueueUpcomingDuration.totalText(for: sections.pinned + sections.user + sections.context + sections.autoplay) {
+                Text("\(L10n.upcomingQueueDuration) · \(duration)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.58))
+                    .accessibilityIdentifier("queue.upcomingDuration")
             }
             ScrollViewReader { proxy in
                 List {
@@ -45,7 +76,7 @@ struct QueuePanel: View {
                                 .padding(.bottom, 6)
                                 .queueHeadingRow()
                             ForEach(sections.history) { row in
-                                QueueRowView(row: row, isCurrent: false, locked: locked, draggable: false,
+                                QueueRowView(row: row, isCurrent: false, locked: locked, draggable: false, upcoming: false,
                                              onJump: { jump(row) }, onRemove: { remove(row) })
                                     .moveDisabled(true)
                             }
@@ -60,6 +91,21 @@ struct QueuePanel: View {
                                 .id(QueueListAnchor.top)
                             QueueRowView(row: now, isCurrent: true, locked: locked, onJump: { jump(now) }, onRemove: { remove(now) })
                                 .moveDisabled(true)
+                        }
+                    }
+                    if !sections.pinned.isEmpty {
+                        Section {
+                            QueueHeading(title: L10n.pinnedQueue)
+                                .padding(.top, 16)
+                                .padding(.bottom, 6)
+                                .queueHeadingRow()
+                            ForEach(sections.pinned) { row in
+                                QueueRowView(row: row, isCurrent: false, locked: locked, draggable: false,
+                                             onJump: { jump(row) }, onRemove: { remove(row) },
+                                             onOpenSource: { openSource(for: row.song) },
+                                             onTogglePin: { togglePin(row) })
+                                    .moveDisabled(true)
+                            }
                         }
                     }
                     if !sections.user.isEmpty {
@@ -105,7 +151,7 @@ struct QueuePanel: View {
                 }
                 .onChange(of: player.currentIndex) { _, _ in
                     if hasScrolledOnce {
-                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(QueueListAnchor.top, anchor: .top) }
+                        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceMotion)) { proxy.scrollTo(QueueListAnchor.top, anchor: .top) }
                     } else {
                         proxy.scrollTo(QueueListAnchor.top, anchor: .top)
                         hasScrolledOnce = true
@@ -113,7 +159,7 @@ struct QueuePanel: View {
                 }
                 .onChange(of: showHistory) { _, _ in
                     if hasScrolledOnce {
-                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(QueueListAnchor.top, anchor: .top) }
+                        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceMotion)) { proxy.scrollTo(QueueListAnchor.top, anchor: .top) }
                     } else {
                         proxy.scrollTo(QueueListAnchor.top, anchor: .top)
                         hasScrolledOnce = true
@@ -127,9 +173,19 @@ struct QueuePanel: View {
     @ViewBuilder
     private func rows(_ rows: [QueueRow], section: QueueSection, locked: Bool) -> some View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-            QueueRowView(row: row, isCurrent: false, locked: locked, onJump: { jump(row) }, onRemove: { remove(row) })
-                .moveDisabled(locked)
-                .prefetchingCovers(after: index, in: rows) { [$0.song.thumbnailUrl] }
+            QueueRowView(
+                row: row,
+                isCurrent: false,
+                locked: locked,
+                onJump: { jump(row) },
+                onRemove: { remove(row) },
+                onOpenSource: { openSource(for: row.song) },
+                onTogglePin: { togglePin(row) },
+                onMoveUp: index > 0 ? { move(row, to: rows[index - 1]) } : nil,
+                onMoveDown: index + 1 < rows.count ? { move(row, to: rows[index + 1]) } : nil
+            )
+            .moveDisabled(locked)
+            .prefetchingCovers(after: index, in: rows) { [$0.song.thumbnailUrl] }
         }
         .onMove { offsets, destination in
             move(in: rows, offsets: offsets, destination: destination)
@@ -143,20 +199,44 @@ struct QueuePanel: View {
         player.jump(to: row.timelineIndex)
     }
 
+    private func openSource(for song: Song) {
+        guard let destination = QueueRowDetails.destination(for: song) else { return }
+        guard let router = app?.router else { return }
+        router.nowPlaying.close()
+        router.open(destination)
+    }
+
+    private func togglePin(_ row: QueueRow) {
+        guard !player.controlsLocked else { return }
+        Haptics.shared.play(.select)
+        player.togglePin(at: row.timelineIndex)
+    }
+
     private func remove(_ row: QueueRow) {
         Haptics.shared.play(.tap)
-        withAnimation(.easeOut(duration: 0.2)) { _ = player.remove(at: row.timelineIndex) }
+        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceMotion)) { _ = player.remove(at: row.timelineIndex) }
     }
 
     private func clear() {
         Haptics.shared.play(.toggleOff)
-        withAnimation(.easeOut(duration: 0.2)) { _ = player.clearQueue() }
+        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceMotion)) { _ = player.clearQueue() }
+    }
+
+    private func undoClear() {
+        Haptics.shared.play(.select)
+        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceMotion)) { _ = player.undoClearQueue() }
     }
 
     private func move(in rows: [QueueRow], offsets: IndexSet, destination: Int) {
         guard let (from, to) = QueuePanelMove.timelineMove(rows: rows.map(\.timelineIndex), offsets: offsets, destination: destination) else { return }
         Haptics.shared.play(.select)
         player.move(from: from, to: to)
+    }
+
+    private func move(_ row: QueueRow, to target: QueueRow) {
+        guard !player.controlsLocked else { return }
+        Haptics.shared.play(.select)
+        player.move(from: row.timelineIndex, to: target.timelineIndex)
     }
 }
 
@@ -165,6 +245,87 @@ private enum QueueListAnchor: Hashable {
 }
 
 /// SwiftUI's `onMove` in a section's terms, as the one queue move PlaybackQueue takes.
+enum QueueRowDetails {
+    static func sourceTitle(for song: Song) -> String? {
+        let candidate: String?
+        if song.playbackSourceType == .browse, song.playbackSourceId?.isEmpty == false {
+            candidate = song.playbackSource ?? song.albumName
+        } else if song.albumId?.isEmpty == false {
+            candidate = song.albumName
+        } else {
+            candidate = song.playbackSource ?? song.albumName
+        }
+        guard let source = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty else { return nil }
+        return source
+    }
+
+    static func destination(for song: Song) -> AppRoute? {
+        if song.playbackSourceType == .browse, let id = song.playbackSourceId, !id.isEmpty {
+            return .browse(id)
+        }
+        if let id = song.albumId, !id.isEmpty {
+            return .album(browseId: id, seed: nil)
+        }
+        return nil
+    }
+
+    static func subtitle(for song: Song) -> String {
+        guard let source = sourceTitle(for: song), source.caseInsensitiveCompare(song.artist) != .orderedSame else { return song.artist }
+        return "\(song.artist) · \(source)"
+    }
+
+    static func duration(for song: Song) -> String? {
+        guard let duration = song.durationText?.trimmingCharacters(in: .whitespacesAndNewlines), !duration.isEmpty else { return nil }
+        return duration
+    }
+}
+
+enum QueueUpcomingDuration {
+    static func totalText(for songs: [Song]) -> String? {
+        guard !songs.isEmpty else { return nil }
+        var totalMs: Int64 = 0
+        for song in songs {
+            let durationMs = song.durationMillis
+            guard durationMs > 0 else { return nil }
+            let (sum, overflow) = totalMs.addingReportingOverflow(Int64(durationMs))
+            guard !overflow else { return nil }
+            totalMs = sum
+        }
+        let seconds = totalMs / 1_000
+        guard seconds <= Int64(Int.max) else { return nil }
+        return DurationText.format(seconds: Int(seconds))
+    }
+}
+
+enum QueueShareSnapshot {
+    static func text(nowPlaying: Song?, upcoming: [Song]) -> String? {
+        func line(_ song: Song) -> String? {
+            let title = song.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let artist = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty || !artist.isEmpty else { return nil }
+            let display = title.isEmpty ? artist : (artist.isEmpty ? title : "\(title) — \(artist)")
+            let browseSource = song.playbackSourceType == .browse ? song.playbackSource : nil
+            let albumSource = song.albumId?.isEmpty == false ? song.albumName : nil
+            let source = [browseSource, albumSource]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            guard let source else { return display }
+            return "\(display)\n   Source: \(source)"
+        }
+
+        var sections: [String] = []
+        if let nowPlaying, let current = line(nowPlaying) {
+            sections.append("Now playing:\n\(current)")
+        }
+        let upcomingLines = upcoming.compactMap(line)
+        if !upcomingLines.isEmpty {
+            sections.append("Up next:\n" + upcomingLines.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+        }
+        guard !sections.isEmpty else { return nil }
+        return sections.joined(separator: "\n\n")
+    }
+}
+
 enum QueuePanelMove {
     /// The timeline move for dragging the row at `offsets` (one row) of a section whose rows sit at
     /// `rows` in the timeline to `destination` ("insert before this position" in the section, as
@@ -186,8 +347,13 @@ private struct QueueRowView: View {
     let isCurrent: Bool
     let locked: Bool
     var draggable: Bool = true
+    var upcoming: Bool = true
     let onJump: () -> Void
     let onRemove: () -> Void
+    var onOpenSource: (() -> Void)? = nil
+    var onTogglePin: (() -> Void)? = nil
+    var onMoveUp: (() -> Void)? = nil
+    var onMoveDown: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -206,23 +372,67 @@ private struct QueueRowView: View {
             ArtworkImage(song: row.song, pixels: ArtworkSize.row, cornerRadius: 6)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .onTapGesture { if !locked { onJump() } }
             VStack(alignment: .leading, spacing: 2) {
                 ExplicitSongTitle(song: row.song, font: .body.weight(.semibold), color: .white.opacity(isCurrent ? 1 : 0.92))
-                Text(row.song.artist)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
+                    .onTapGesture { if !locked { onJump() } }
+                HStack(spacing: 4) {
+                    Text(row.song.artist)
+                        .onTapGesture { if !locked { onJump() } }
+                    if upcoming, !isCurrent, let source = QueueRowDetails.sourceTitle(for: row.song) {
+                        Text("·")
+                            .accessibilityHidden(true)
+                        if QueueRowDetails.destination(for: row.song) != nil {
+                            Button(action: { onOpenSource?() }) {
+                                Text(source)
+                                    .lineLimit(1)
+                                    .underline()
+                                    .foregroundStyle(.white.opacity(0.78))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(source)
+                            .accessibilityHint(L10n.openQueueSource)
+                            .accessibilityIdentifier("queue.source")
+                        } else {
+                            Text(source).lineLimit(1)
+                        }
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if !isCurrent, upcoming {
+                Button(action: { onTogglePin?() }) {
+                    Image(systemName: row.song.queuePinned ? "pin.fill" : "pin")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(row.song.queuePinned ? 0.92 : 0.42))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(locked)
+                .accessibilityLabel(row.song.queuePinned ? L10n.unpinQueueTrack : L10n.pinQueueTrack)
+                .accessibilityIdentifier("queue.pin")
+            }
+            if !isCurrent, let duration = QueueRowDetails.duration(for: row.song) {
+                Text(duration)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize()
+                    .accessibilityLabel(duration)
+            }
             if isCurrent {
-                Image(systemName: "waveform")
+                Image(systemName: AppSymbol.waveform)
                     .font(.subheadline)
                     .foregroundStyle(.white)
                     .accessibilityLabel(L10n.nowPlaying)
             }
             if !locked {
                 Button(action: onRemove) {
-                    Image(systemName: "xmark")
+                    Image(systemName: AppSymbol.close)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.55))
                         .frame(width: 32, height: 32)
@@ -233,14 +443,19 @@ private struct QueueRowView: View {
             }
         }
         .contentShape(Rectangle())
-        // Disabled rather than ignored while the host holds the queue.
-        .onTapGesture { if !locked { onJump() } }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: Text(L10n.removeFromQueue)) { if !locked { onRemove() } }
+        .modifier(QueuePinAccessibilityAction(isAvailable: !isCurrent && upcoming,
+                                              title: row.song.queuePinned ? L10n.unpinQueueTrack : L10n.pinQueueTrack,
+                                              action: { if !locked { onTogglePin?() } }))
+        .modifier(QueueSourceAccessibilityAction(isAvailable: upcoming && !isCurrent && QueueRowDetails.destination(for: row.song) != nil,
+                                                 action: { onOpenSource?() }))
+        .accessibilityAction(named: Text(L10n.moveUpInQueue)) { if !locked { onMoveUp?() } }
+        .accessibilityAction(named: Text(L10n.moveDownInQueue)) { if !locked { onMoveDown?() } }
         .accessibilityHint(isCurrent || locked ? "" : L10n.dragToReorder)
         .accessibilityIdentifier(isCurrent ? "queue.nowPlaying" : "queue.row")
     }
@@ -297,6 +512,35 @@ struct AutoplayHeading: View {
         .padding(.vertical, 14)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct QueuePinAccessibilityAction: ViewModifier {
+    let isAvailable: Bool
+    let title: String
+    let action: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isAvailable {
+            content.accessibilityAction(named: Text(title), action: action)
+        } else {
+            content
+        }
+    }
+}
+
+private struct QueueSourceAccessibilityAction: ViewModifier {
+    let isAvailable: Bool
+    let action: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isAvailable {
+            content.accessibilityAction(named: Text(L10n.openQueueSource), action: action)
+        } else {
+            content
+        }
     }
 }
 

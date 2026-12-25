@@ -157,7 +157,7 @@ struct TopBarAccountButton: View {
                     }
             )
             .accessibilityElement()
-            .accessibilityLabel(L10n.switchAccount)
+            .accessibilityLabel(identity.signedIn ? L10n.switchAccount : L10n.settings)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { tap(signedIn: identity.signedIn) }
             .accessibilityAdjustableAction { direction in
@@ -264,8 +264,8 @@ struct DownloadBatchIndicator: View {
     }
 
     static func symbol(for state: DownloadSession.State) -> String {
-        if state.failed > 0 { return "exclamationmark.circle" }
-        return state.busy ? "arrow.down" : "checkmark.circle"
+        if state.failed > 0 { return AppSymbol.errorCircle }
+        return state.busy ? AppSymbol.downloadArrow : AppSymbol.successCircle
     }
 
     static func accessibilityLabel(for state: DownloadSession.State) -> String {

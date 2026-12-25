@@ -106,6 +106,9 @@ enum NowPlayingInfoBuilder {
         if let album = snapshot.item.album, !album.isEmpty {
             info[MPMediaItemPropertyAlbumTitle] = album
         }
+        if let isExplicit = snapshot.item.song?.isExplicit {
+            info[MPMediaItemPropertyIsExplicit] = isExplicit
+        }
         if snapshot.duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = snapshot.duration
         }

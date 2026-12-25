@@ -18,6 +18,9 @@ final class FakeDownloadsService: DownloadsService {
     var remote: [NetworkLibraryKind: LoadState<[Song]>] = [:]
     var webDAVConfigured = true
     var conflictOnUpload = false
+    var holdUploads = false
+    private(set) var uploadStarted = false
+    private var uploadStartWaiter: CheckedContinuation<Void, Never>?
     private(set) var cancelled: [String] = []
     private(set) var retried: [String] = []
     private(set) var uploaded: [[Song]] = []
@@ -29,6 +32,11 @@ final class FakeDownloadsService: DownloadsService {
         self.library = library
     }
 
+    func waitForUploadStart() async {
+        if uploadStarted { return }
+        await withCheckedContinuation { uploadStartWaiter = $0 }
+    }
+
     var libraryVersion: Int {
         var hasher = Hasher()
         hasher.combine(library.saved)
@@ -36,15 +44,18 @@ final class FakeDownloadsService: DownloadsService {
         return hasher.finalize()
     }
 
-    func songs(in folder: LocalFolder) -> [Song] {
+    func songs(in folder: LocalFolder) async -> [Song] {
         folderReads.append(folder)
         return library.songs(includeImported: true)
     }
     func collections(among songs: [Song]) -> [DownloadedCollection] { library.collectionsAmong(songs) }
     func isDownloaded(_ videoId: String) -> Bool { library.isDownloaded(videoId) }
     func delete(_ videoIds: [String]) -> DownloadDeletion { library.delete(videoIds) }
-    func importFiles(at urls: [URL]) async -> LocalImportResult {
-        await LocalMusicImporter(library: library).importItems(at: urls)
+    func importFiles(
+        at urls: [URL],
+        onProgress: @escaping @MainActor @Sendable (LocalImportProgress) -> Void
+    ) async -> LocalImportResult {
+        await LocalMusicImporter(library: library).importItems(at: urls, onProgress: onProgress)
     }
     func cancelDownload(_ videoId: String) {
         cancelled.append(videoId)
@@ -60,9 +71,25 @@ final class FakeDownloadsService: DownloadsService {
 
     func uploadToWebDAV(
         _ songs: [Song],
+        onProgress: @escaping WebDavUploadProgressHandler,
         onConflict: @escaping @Sendable (WebDavUploads.ConflictRequest) async -> WebDavUploads.Resolution
     ) async -> WebDavUploads.Summary {
         uploaded.append(songs)
+        var states = Dictionary(uniqueKeysWithValues: songs.map { ($0.videoId, WebDavUploads.TrackState.queued) })
+        if let first = songs.first {
+            states[first.videoId] = .running(0.4)
+            onProgress(states)
+        }
+        uploadStarted = true
+        uploadStartWaiter?.resume()
+        uploadStartWaiter = nil
+        if holdUploads {
+            do {
+                try await Task.sleep(for: .seconds(30))
+            } catch {
+                return WebDavUploads.Summary(uploaded: 0, skipped: 0, failed: 0, cancelled: true)
+            }
+        }
         var skipped = 0
         if conflictOnUpload, let first = songs.first, let file = URL(string: first.localUri ?? "file:///x.m4a") {
             let item = WebDavUploads.UploadItem(id: first.videoId, fileURL: file, title: first.title, artist: first.artist)
@@ -70,12 +97,15 @@ final class FakeDownloadsService: DownloadsService {
                                                                        remaining: songs.count - 1))
             if answer.choice == .skip { skipped = 1 }
         }
+        if let first = songs.first { states[first.videoId] = skipped > 0 ? .skipped : .done }
+        for song in songs.dropFirst() { states[song.videoId] = .done }
+        onProgress(states)
         return WebDavUploads.Summary(uploaded: songs.count - skipped, skipped: skipped, failed: 0)
     }
 
     func networkSettingsKey(_ kind: NetworkLibraryKind) -> String { kind.rawValue }
 
-    func listNetworkLibrary(_ kind: NetworkLibraryKind) async -> LoadState<[Song]> {
+    func listNetworkLibrary(_ kind: NetworkLibraryKind) async throws -> LoadState<[Song]> {
         listed.append(kind)
         return remote[kind] ?? .error(kind == .smb ? L10n.smbEmpty : L10n.webdavEmpty)
     }

@@ -294,7 +294,7 @@ final class LyricLineUIView: UIView, LyricClockListener {
         preparing = generation
         let text = layout.text, typeface = layout.typeface, width = layout.container.size.width, side = layout.side
         let rightToLeftLayout = layout.rightToLeftLayout, maxLines = layout.maxLines
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Its own layout: TextKit's objects belong to the thread that uses them.
             let own = LyricTextLayout(text: text, typeface: typeface, width: width, side: side,
                                       rightToLeftLayout: rightToLeftLayout, maxLines: maxLines)

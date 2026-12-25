@@ -43,6 +43,9 @@ final class AddonClient: @unchecked Sendable {
     /// behind it too, and the addon gets the quiet it asked for.
     private let quietLock = NSLock()
     private var quietUntil: Date = .distantPast
+    /// A missing manifest is a valid protocol shape; remember the 404 instead of adding a network
+    /// round trip before every search and stream request.
+    private var manifestMissingUntil: Date?
     /// The derived request parameters, per tier, with when they were derived. See `settings(for:)`.
     private var settingsMemo: [String: (at: Date, params: [(String, String)])] = [:]
     /// Long enough to cover one resolve's burst of settings calls, short enough that a fresh
@@ -71,9 +74,13 @@ final class AddonClient: @unchecked Sendable {
     /// and one that can't be searched can't take a track from a query to audio. Failing here means
     /// the Sources screen can say so while the user is still looking at the URL they pasted.
     func manifest() async -> Result<AddonManifest, Error> {
+        if quietLock.withLock({ manifestMissingUntil.map { $0 > Date.now } ?? false }) {
+            return .failure(AddonError.rejected("No manifest at that URL"))
+        }
         let base = baseUrl
         return await manifests.get(base, describe: { "▶ addon manifest(\(Self.redact(base)))" }) { [self] in
-            let fetched: Result<AddonManifest, Error> = await fetch(Self.manifestURL(base), as: AddonManifest.self)
+            let fetched: Result<AddonManifest, Error> = await fetch(Self.manifestURL(base), as: AddonManifest.self,
+                                                                    timeout: Self.manifestTimeout)
             switch fetched {
             case .success(let manifest):
                 if manifest.id.nonBlank == nil {
@@ -83,9 +90,12 @@ final class AddonClient: @unchecked Sendable {
                     let declared = manifest.resources.joined(separator: ", ")
                     return .failure(AddonError.rejected("This addon declares \(declared) — BitChord needs search"))
                 }
+                quietLock.withLock { manifestMissingUntil = nil }
                 return .success(manifest)
             case .failure(AddonError.notFound):
-                // A manifest 404 is not "no such track", it is "no addon here".
+                // Missing manifests are supported (the search endpoint is still usable), and a
+                // stable 404 need not delay those requests on every track.
+                quietLock.withLock { manifestMissingUntil = Date.now.addingTimeInterval(Self.manifestTTL) }
                 return .failure(AddonError.rejected("No manifest at that URL"))
             case .failure(let error):
                 return .failure(error)
@@ -99,7 +109,7 @@ final class AddonClient: @unchecked Sendable {
         guard let url = endpoint(["search"], [("q", Self.probeQuery)]) else {
             return .failure(AddonError.rejected("That is not a usable address"))
         }
-        return await fetch(url, as: AddonSearchResponse.self).map(\.tracks.count)
+        return await fetch(url, as: AddonSearchResponse.self, timeout: Self.probeTimeout).map(\.tracks.count)
     }
 
     // MARK: Search and stream
@@ -239,12 +249,12 @@ final class AddonClient: @unchecked Sendable {
         return components.url
     }
 
-    private func fetch<T: Decodable>(_ url: URL, as type: T.Type) async -> Result<T, Error> {
+    private func fetch<T: Decodable>(_ url: URL, as type: T.Type, timeout: TimeInterval = AddonClient.callTimeout) async -> Result<T, Error> {
         let started = ContinuousClock.now
         // The host and the endpoint (`/search`, `/stream/<id>`), never the token-bearing base path.
         let call = Self.redact(url.absoluteString) + endpoint(of: url)
         do {
-            let data = try await body(url)
+            let data = try await body(url, timeout: timeout)
             let decoded = try JSONDecoder().decode(T.self, from: data)
             SourcesLog.d("  ✓ addon call \(call) answered in \(TrackLog.ms(since: started))ms")
             return .success(decoded)
@@ -267,7 +277,7 @@ final class AddonClient: @unchecked Sendable {
     /// One GET, with the addon's own back-pressure honoured. A 429 is waited out rather than
     /// surfaced (every caller reads a failure as "doesn't have the track", which is wrong for a
     /// busy addon); `Retry-After` is believed, otherwise the wait doubles, both capped.
-    private func body(_ url: URL) async throws -> Data {
+    private func body(_ url: URL, timeout: TimeInterval) async throws -> Data {
         var attempt = 0
         while true {
             let wait = quietLock.withLock { quietUntil.timeIntervalSinceNow }
@@ -276,8 +286,8 @@ final class AddonClient: @unchecked Sendable {
             var request = URLRequest(url: url)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue(BitChordHTTP.UserAgent.addon, forHTTPHeaderField: "User-Agent")
-            request.timeoutInterval = Self.callTimeout
-            let (data, response) = try await withDeadline(Self.callTimeout) { [session, request] in
+            request.timeoutInterval = timeout
+            let (data, response) = try await withDeadline(timeout) { [session, request] in
                 try await session.data(for: request)
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 200
@@ -322,6 +332,7 @@ final class AddonClient: @unchecked Sendable {
         await streams.clear()
         quietLock.withLock {
             quietUntil = .distantPast
+            manifestMissingUntil = nil
             settingsMemo = [:]
         }
     }
@@ -331,6 +342,17 @@ final class AddonClient: @unchecked Sendable {
     func clearCompletedTrackCalls() async {
         await searches.clearCompleted()
         await streams.clearCompleted()
+    }
+
+    /// Drops the cached manifest and tier defaults before a listener explicitly refreshes an add-on.
+    /// Search results, signed stream URLs and credentials are left untouched.
+    func refreshManifest() async -> Result<AddonManifest, Error> {
+        await manifests.clear()
+        quietLock.withLock {
+            manifestMissingUntil = nil
+            settingsMemo = [:]
+        }
+        return await manifest()
     }
 
     // MARK: Constants and URL helpers
@@ -360,6 +382,10 @@ final class AddonClient: @unchecked Sendable {
     /// A ceiling on the whole call: a server dribbling a byte at a time never trips an idle timeout.
     /// The spec asks addons to answer search in under 5 s and streams in under 3.
     static let callTimeout: TimeInterval = 20
+    /// Discovery must not make adding an addon wait through a long host timeout.
+    static let manifestTimeout: TimeInterval = 4
+    /// An optional search probe is only meant to distinguish an addon from a dead address.
+    private static let probeTimeout: TimeInterval = 5
     /// An ordinary word: a probe that usually comes back full proves more than one that can't.
     private static let probeQuery = "music"
 

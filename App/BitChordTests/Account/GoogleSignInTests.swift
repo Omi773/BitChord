@@ -25,6 +25,13 @@ final class GoogleSignInTests: XCTestCase {
         XCTAssertTrue(model.pageReady)
     }
 
+    func testNavigationFailureIsShownInsteadOfLeavingAnEmptySignInPage() {
+        let controller = YouTubeLoginWebController(mode: .signIn, dataStore: .nonPersistent())
+        let model = GoogleSignInModel(controller: controller)
+        controller.onLoadFailure?()
+        XCTAssertTrue(model.loadFailed)
+    }
+
     func testConfirmingBeforeThePageHoldsASessionLeavesTheScreenOpenAndSaysSo() async {
         let model = GoogleSignInModel(controller: YouTubeLoginWebController(mode: .signIn, dataStore: .nonPersistent()))
         let accepted = await model.confirm(capture: { .failure(.notSignedIn) }) { _ in
@@ -33,6 +40,24 @@ final class GoogleSignInTests: XCTestCase {
         }
         XCTAssertFalse(accepted)
         XCTAssertTrue(model.captureFailed)
+        XCTAssertFalse(model.confirming)
+    }
+
+    func testCancelingConfirmationDiscardsALateCapture() async {
+        let model = GoogleSignInModel(controller: YouTubeLoginWebController(mode: .signIn, dataStore: .nonPersistent()))
+        let task = Task {
+            await model.confirm(capture: {
+                try? await Task.sleep(for: .milliseconds(100))
+                return .success(self.captured())
+            }) { _ in
+                XCTFail("a dismissed sign-in must not commit the captured session")
+                return true
+            }
+        }
+        while !model.confirming { await Task.yield() }
+        model.cancelConfirmation()
+        let accepted = await task.value
+        XCTAssertFalse(accepted)
         XCTAssertFalse(model.confirming)
     }
 

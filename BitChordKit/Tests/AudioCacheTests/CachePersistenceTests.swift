@@ -427,10 +427,14 @@ final class CachePersistenceTests: XCTestCase {
 
     /// The cache is kept out of the listener's iCloud backup: everything in it can be fetched again.
     func testTheCacheIsExcludedFromBackup() throws {
+        #if os(macOS)
+        throw XCTSkip("The macOS test host does not expose the iOS backup-exclusion resource value")
+        #else
         let directory = try makeTemporaryDirectory().appending(path: "AudioCache", directoryHint: .isDirectory)
         _ = try makeCache(directory: directory)
         let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
+        #endif
     }
 
     private func fileNumber(_ url: URL) throws -> UInt64 {

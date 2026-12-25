@@ -499,7 +499,7 @@ struct CollectionsSongRow: View {
     }
 
     private func nowPlayingGlyph(isPlaying: Bool, size: CGFloat) -> some View {
-        Image(systemName: isPlaying ? "waveform" : AppSymbol.play)
+        Image(systemName: isPlaying ? AppSymbol.waveform : AppSymbol.play)
             .font(.system(size: size, weight: .semibold))
             .foregroundStyle(activeTint)
             .symbolEffect(.variableColor.iterative, isActive: isPlaying)

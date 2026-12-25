@@ -217,17 +217,41 @@ public final class AudioOutputStatus: Observable, @unchecked Sendable {
         )
     }
 
+    /// Re-reads the route and hardware figures without blocking the caller.
+    @discardableResult
+    public func refreshFromAudioSessionInBackground(_ session: AVAudioSession = .sharedInstance()) -> Task<Void, Never> {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            self?.refreshFromAudioSession(session)
+        }
+    }
+
     /// Keeps the route half current: refreshes now and after every route or media-services change,
-    /// until the returned task is cancelled. Every refresh runs off the caller's thread: each
-    /// session read is a synchronous XPC round trip (173 ms measured on the main thread).
+    /// until the returned task is cancelled. The observer is installed before the initial refresh,
+    /// so a route change during startup cannot be missed. Bursts are coalesced while each refresh's
+    /// synchronous session reads run off the caller's thread.
     @discardableResult
     public func followAudioSession(_ session: AVAudioSession = .sharedInstance()) -> Task<Void, Never> {
-        Task.detached(priority: .utility) { [weak self] in
-            let changes = NotificationCenter.default.notifications(named: AVAudioSession.routeChangeNotification, object: session)
-            self?.refreshFromAudioSession(session)
-            for await _ in changes {
-                guard let self else { return }
-                self.refreshFromAudioSession(session)
+        let (changes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let center = NotificationCenter.default
+        let observers = [
+            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil) { _ in
+                continuation.yield(())
+            },
+            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { _ in
+                continuation.yield(())
+            },
+        ]
+        continuation.onTermination = { _ in observers.forEach(center.removeObserver) }
+        continuation.yield(())
+
+        return Task.detached(priority: .userInitiated) { [weak self] in
+            await withTaskCancellationHandler {
+                for await _ in changes {
+                    guard !Task.isCancelled, let self else { return }
+                    self.refreshFromAudioSession(session)
+                }
+            } onCancel: {
+                continuation.finish()
             }
         }
     }

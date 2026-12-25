@@ -49,6 +49,9 @@ public final class DownloadSession {
         public var videoId: String
         public var song: Song
         public var progress: DownloadProgress
+        /// Bytes written to this file so the system download activity can show a truthful size.
+        public var bytesCompleted: Int64?
+        public var bytesTotal: Int64?
         /// What release this was part of, when it was part of one.
         public var from: String?
         /// Ask order, so the list reads the way the queue drains.
@@ -131,19 +134,22 @@ public final class DownloadSession {
                 videoId: song.videoId,
                 song: song,
                 progress: .queued,
+                bytesCompleted: 0,
+                bytesTotal: nil,
                 from: from ?? items[existing].from,
                 sequence: items[existing].sequence
             )
         } else {
-            items.append(Item(videoId: song.videoId, song: song, progress: .queued, from: from, sequence: tick()))
+            items.append(Item(videoId: song.videoId, song: song, progress: .queued, bytesCompleted: 0, bytesTotal: nil,
+                              from: from, sequence: tick()))
         }
         // Not settledAt: nothing has settled. But a new ask does mean the batch the user last
         // signed off on is no longer the batch in hand.
         state.items = items
     }
 
-    public func running(_ videoId: String, fraction: Double) {
-        set(videoId, .running(fraction: fraction))
+    public func running(_ videoId: String, fraction: Double, bytesCompleted: Int64? = nil, bytesTotal: Int64? = nil) {
+        set(videoId, .running(fraction: fraction), bytesCompleted: bytesCompleted, bytesTotal: bytesTotal)
     }
 
     public func done(_ videoId: String) {
@@ -185,10 +191,12 @@ public final class DownloadSession {
         state.items.first { $0.videoId == videoId }
     }
 
-    private func set(_ videoId: String, _ progress: DownloadProgress) {
+    private func set(_ videoId: String, _ progress: DownloadProgress, bytesCompleted: Int64? = nil, bytesTotal: Int64? = nil) {
         guard let index = state.items.firstIndex(where: { $0.videoId == videoId }) else { return }
         var items = state.items
         items[index].progress = progress
+        if let bytesCompleted { items[index].bytesCompleted = max(0, bytesCompleted) }
+        if let bytesTotal { items[index].bytesTotal = max(0, bytesTotal) }
         // Only the *last* one settling closes the batch off. Marking each one would have a
         // forty-track album go quiet thirty-nine times.
         let quiet = !items.contains { !$0.progress.settled }

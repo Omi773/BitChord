@@ -176,8 +176,7 @@ enum LyricMotion {
         reduceMotion ? reduced : .timingCurve(0.15, 0.3, 0.15, 0.95, duration: 0.5)
     }
 
-    /// The panel's curve, or the short ease under Reduce Motion. The in-app "Reduce animation"
-    /// toggle does not come here: on Android it gates only the glow and the sub-lyric reveal.
+    /// The panel's curve, or the short ease under either system or in-app reduced motion.
     static func easing(milliseconds: Int, reduceMotion: Bool) -> Animation {
         reduceMotion ? reduced : easing(milliseconds: milliseconds)
     }
@@ -190,9 +189,9 @@ enum LyricMotion {
     }
 
     /// How the page gets to the playing line.
-    static func follow(placed: Bool, systemReduceMotion: Bool, rowOnScreen: Bool, leadMs: Int) -> LyricFollow {
+    static func follow(placed: Bool, reduceMotion: Bool, rowOnScreen: Bool, leadMs: Int) -> LyricFollow {
         if !placed { return .jump }
-        if systemReduceMotion { return .shortEase }
+        if reduceMotion { return .shortEase }
         return rowOnScreen ? .glide(milliseconds: leadMs) : .staged
     }
 }

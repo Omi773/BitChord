@@ -61,15 +61,8 @@ struct MiniPlayer: View {
                     router.nowPlaying.reportMiniArt(MiniArt(rect: rect, corner: AppTheme.artCorner), on: tab)
                 }
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Text(song.title)
-                        .font(AppTheme.Typeface.title)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("miniPlayer.title")
-                    if song.isExplicit == true {
-                        Image(systemName: AppSymbol.explicit).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
+                ExplicitSongTitle(song: song, font: AppTheme.Typeface.title)
+                    .accessibilityIdentifier("miniPlayer.title")
                 Text(song.artist)
                     .font(AppTheme.Typeface.bodySmall)
                     .foregroundStyle(.secondary)
@@ -79,27 +72,19 @@ struct MiniPlayer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .offset(x: dragOffset * 0.35)
 
-            playPauseButton
-            Button {
-                Haptics.shared.play(.skipNext)
-                player.next()
-            } label: {
-                Image(systemName: AppSymbol.next)
-                    .font(.system(size: 22, weight: .semibold))
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+            if #available(iOS 26.0, *) {
+                GlassEffectContainer(spacing: 6) { transportControls }
+            } else {
+                transportControls
             }
-            .buttonStyle(.plain)
-            .disabled(player.controlsLocked)
-            .opacity(player.controlsLocked ? 0.3 : 1)
-            .accessibilityLabel(L10n.widgetNext)
-            .accessibilityIdentifier("miniPlayer.next")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background {
             if settings.reduceDynamicBlur {
                 shape.fill(Color(.secondarySystemBackground))
+            } else if #available(iOS 26.0, *) {
+                shape.fill(.clear).glassEffect(.regular, in: shape)
             } else {
                 shape.fill(.regularMaterial)
             }
@@ -133,21 +118,41 @@ struct MiniPlayer: View {
     private var playPauseButton: some View {
         if player.isBuffering && player.playWhenReady {
             ProgressView()
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .accessibilityIdentifier("miniPlayer.loading")
         } else {
             Button {
                 Haptics.shared.play(player.playWhenReady ? .pause : .resume)
                 player.togglePlayPause()
             } label: {
-                Image(systemName: player.playWhenReady ? AppSymbol.pause : AppSymbol.play)
-                    .font(.system(size: 24, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                TransportGlyph(symbol: player.playWhenReady ? AppSymbol.pause : AppSymbol.play, size: 24)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .miniPlayerControlGlass(reduceBlur: settings.reduceDynamicBlur)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.playWhenReady ? L10n.pause : L10n.play)
             .accessibilityIdentifier("miniPlayer.playPause")
+        }
+    }
+
+    private var transportControls: some View {
+        HStack(spacing: 4) {
+            playPauseButton
+            Button {
+                Haptics.shared.play(.skipNext)
+                player.next()
+            } label: {
+                TransportGlyph(symbol: AppSymbol.next, size: 22)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .miniPlayerControlGlass(reduceBlur: settings.reduceDynamicBlur)
+            }
+            .buttonStyle(.plain)
+            .disabled(player.controlsLocked)
+            .opacity(player.controlsLocked ? 0.3 : 1)
+            .accessibilityLabel(L10n.widgetNext)
+            .accessibilityIdentifier("miniPlayer.next")
         }
     }
 
@@ -248,6 +253,19 @@ struct MiniPlayer: View {
 
 /// The thin progress line along the bottom of the mini player. Its own view so the four-times-a-
 /// second position only redraws this, not the bar (PlayerConnection.kt's `PlaybackPosition`).
+private extension View {
+    @ViewBuilder
+    func miniPlayerControlGlass(reduceBlur: Bool) -> some View {
+        if reduceBlur {
+            background(Circle().fill(Color(.secondarySystemFill)))
+        } else if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            self
+        }
+    }
+}
+
 private struct MiniPlayerProgress: View {
     @Environment(PlayerController.self) private var player
 

@@ -76,8 +76,10 @@ struct SongActionsSheet: View {
 
     @ViewBuilder
     private func rows(palette: ArtworkPalette) -> some View {
-        SheetTrackHeader(song: song, subtitleColor: palette.onBackgroundVariantColor)
-        SheetDivider(color: palette.dividerColor)
+        let subtitleColor = palette.onBackgroundVariantColor
+        let divider = palette.dividerColor
+        SheetTrackHeader(song: song, subtitleColor: subtitleColor)
+        SheetDivider(color: divider)
 
         versionRows(palette: palette)
 
@@ -110,13 +112,13 @@ struct SongActionsSheet: View {
                 }
             }
             if account, let editable = editablePlaylist {
-                SheetActionRow(symbol: "text.badge.minus", label: L10n.removeFromPlaylist, accent: palette.accentColor,
+                SheetActionRow(symbol: AppSymbol.playlistRemove, label: L10n.removeFromPlaylist, accent: palette.accentColor,
                                identifier: "songActions.removeFromPlaylist") {
                     close()
                     Task { await store.removeFromPlaylist(editable.browseId, song: song) }
                 }
             } else if let removal {
-                SheetActionRow(symbol: "text.badge.minus", label: L10n.removeFromPlaylist, accent: palette.accentColor,
+                SheetActionRow(symbol: AppSymbol.playlistRemove, label: L10n.removeFromPlaylist, accent: palette.accentColor,
                                identifier: "songActions.removeFromPlaylist") {
                     close()
                     store.removeFromDevicePlaylist(removal, song: song)
@@ -148,16 +150,16 @@ struct SongActionsSheet: View {
             loadingRow(symbol: AppSymbol.album, label: L10n.openAlbum, palette: palette)
         }
         if let artistId {
-            SheetActionRow(symbol: "person", label: L10n.openArtist, accent: palette.accentColor, identifier: "songActions.openArtist") {
+            SheetActionRow(symbol: AppSymbol.artist, label: L10n.openArtist, accent: palette.accentColor, identifier: "songActions.openArtist") {
                 // Never the track's cover for an artist: that page loads its own picture.
                 openPage(.artist(browseId: artistId, seed: BrowseItem(browseId: artistId, title: song.artist, subtitle: L10n.artist,
                                                                        thumbnailUrl: nil, type: .artist)))
             }
         } else if resolvingLinks {
-            loadingRow(symbol: "person", label: L10n.openArtist, palette: palette)
+            loadingRow(symbol: AppSymbol.artist, label: L10n.openArtist, palette: palette)
         }
         if !isOffline, !song.videoId.isEmpty {
-            SheetActionRow(symbol: "info.circle", label: L10n.songInfo, accent: palette.accentColor, identifier: "songActions.songInfo") {
+            SheetActionRow(symbol: AppSymbol.info, label: L10n.songInfo, accent: palette.accentColor, identifier: "songActions.songInfo") {
                 // Replaces this sheet, as the playlist picker does.
                 model.router.present(.songInfo(song))
             }
@@ -168,7 +170,7 @@ struct SongActionsSheet: View {
                 pickingSleepTimer = true
             }
             // Local files use the same lyric clock, so this sits outside the online-only rows.
-            SheetActionRow(symbol: "slider.horizontal.3", label: L10n.lyricsOffset, accent: palette.accentColor,
+            SheetActionRow(symbol: AppSymbol.tune, label: L10n.lyricsOffset, accent: palette.accentColor,
                            identifier: "songActions.lyricsOffset") {
                 model.router.present(.lyricsOffset)
             }
@@ -206,7 +208,7 @@ struct SongActionsSheet: View {
         if quality != nil || offersVersion {
             switch quality {
             case .revertToOriginal:
-                SheetActionRow(symbol: "arrow.uturn.backward", label: L10n.revertToOriginal, accent: palette.accentColor) {
+                SheetActionRow(symbol: AppSymbol.revert, label: L10n.revertToOriginal, accent: palette.accentColor) {
                     player.revertToOriginal()
                     close()
                 }
@@ -303,7 +305,7 @@ struct SongDownloadRow: View {
         case .queued:
             // Held for Wi-Fi says why it sits still; a plain "Queued" on a stuck row reads as
             // broken (Android says it in the tap's toast; the row carries it here).
-            SheetActionRow(symbol: "arrow.down.circle.dotted",
+            SheetActionRow(symbol: AppSymbol.downloadPending,
                            label: DownloadNotice.queuedRowLabel(waitingForWiFi: service.isWaitingForWiFi),
                            value: L10n.cancel, accent: accent,
                            identifier: "songActions.download") {
@@ -311,13 +313,13 @@ struct SongDownloadRow: View {
             }
         case .running(let fraction):
             // Indeterminate until the first response names a length: a stuck "0%" reads as broken.
-            SheetActionRow(symbol: "arrow.down.circle.dotted", label: L10n.downloadNotificationTitle,
+            SheetActionRow(symbol: AppSymbol.downloadPending, label: L10n.downloadNotificationTitle,
                            value: fraction > 0 ? "\(Int(fraction * 100))%" : nil, tint: accent, accent: accent,
                            identifier: "songActions.download") {
                 service.cancelDownload(song.videoId)
             }
         case .failed(let reason):
-            SheetActionRow(symbol: "exclamationmark.circle", label: reason, value: L10n.retry, tint: .red, accent: .red,
+            SheetActionRow(symbol: AppSymbol.errorCircle, label: reason, value: L10n.retry, tint: .red, accent: .red,
                            identifier: "songActions.download") {
                 store.download(song)
             }
@@ -379,9 +381,29 @@ struct SleepTimerPicker: View {
     }
 
     private func presetOption(_ minutes: Int, timer: SleepTimerState?) -> some View {
-        let label: String = minutes == 60 ? L10n.oneHour : L10n.minuteCount(minutes)
-        let selected: Bool = timer?.presetMinutes == minutes && timer?.afterTrack != true
-        return option(label, selected: selected) { player.startSleepTimer(minutes: minutes) }
+        let label = minutes == 60 ? L10n.oneHour : L10n.minuteCount(minutes)
+        let selected = timer?.presetMinutes == minutes && timer?.afterTrack != true
+        return Button {
+            Haptics.shared.play(.select)
+            player.startSleepTimer(minutes: minutes)
+        } label: {
+            HStack {
+                Text(label).font(CollectionsType.body)
+                Spacer()
+                if selected {
+                    Image(systemName: AppSymbol.check)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .accessibilityLabel(L10n.running)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SheetRowButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("sleepTimer.preset.\(minutes)")
     }
 
     private func option(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {

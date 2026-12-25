@@ -133,16 +133,16 @@ final class DownloadNoticeTests: XCTestCase {
         // A hold speaks first, whatever the count.
         XCTAssertEqual(DownloadNotice.make(for: DownloadRequestOutcome(queued: 3, waitingForWiFi: true),
                                            requested: 3),
-                       DownloadNotice.Line(message: L10n.wifiOnlyDownloadRefusal, symbol: "wifi.slash"))
+                       DownloadNotice.Line(message: L10n.wifiOnlyDownloadRefusal, symbol: AppSymbol.offline))
         // "Download all" that starts work confirms it in one line.
         XCTAssertEqual(DownloadNotice.make(for: DownloadRequestOutcome(queued: 2), requested: 2),
-                       DownloadNotice.Line(message: L10n.downloadingSongCount(2), symbol: "arrow.down.circle"))
+                       DownloadNotice.Line(message: L10n.downloadingSongCount(2), symbol: AppSymbol.download))
         // A batch already on the device is said, not silently ignored.
         XCTAssertEqual(DownloadNotice.make(for: DownloadRequestOutcome(alreadyDownloaded: 4), requested: 4),
                        DownloadNotice.Line(message: L10n.alreadyDownloaded, symbol: nil))
         // Everything asked for was already queued: still said (Android counts the queue too).
         XCTAssertEqual(DownloadNotice.make(for: DownloadRequestOutcome(alreadyQueued: 2), requested: 2),
-                       DownloadNotice.Line(message: L10n.downloadingSongCount(2), symbol: "arrow.down.circle"))
+                       DownloadNotice.Line(message: L10n.downloadingSongCount(2), symbol: AppSymbol.download))
         // One track, nothing to hold: its row turns into the progress; a toast would say nothing
         // a row can't.
         XCTAssertNil(DownloadNotice.make(for: DownloadRequestOutcome(queued: 1), requested: 1))
@@ -151,9 +151,9 @@ final class DownloadNoticeTests: XCTestCase {
         // what the tap means — not a phantom "Downloading N songs" over a queue that isn't moving.
         XCTAssertEqual(DownloadNotice.make(for: DownloadRequestOutcome(alreadyQueued: 3), requested: 3,
                                            queueHoldingForWiFi: true),
-                       DownloadNotice.Line(message: L10n.wifiOnlyDownloadRefusal, symbol: "wifi.slash"))
+                       DownloadNotice.Line(message: L10n.wifiOnlyDownloadRefusal, symbol: AppSymbol.offline))
         // The same outcome on a queue that isn't held: the batch count stands.
         XCTAssertEqual(DownloadNotice.make(for: DownloadRequestOutcome(alreadyQueued: 3), requested: 3),
-                       DownloadNotice.Line(message: L10n.downloadingSongCount(3), symbol: "arrow.down.circle"))
+                       DownloadNotice.Line(message: L10n.downloadingSongCount(3), symbol: AppSymbol.download))
     }
 }

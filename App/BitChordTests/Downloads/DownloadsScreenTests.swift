@@ -19,7 +19,7 @@ final class DownloadsScreenTests: XCTestCase {
         XCTAssertTrue(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 
         let state = LocalMusicState(isDownloads: true)
-        let listed = service.songs(in: .downloads)
+        let listed = await service.songs(in: .downloads)
         // Hold the first row to start selecting, then tap two more.
         XCTAssertTrue(state.hold(listed[0], fromDrillDown: false))
         XCTAssertTrue(state.tap(listed[1]))
@@ -34,7 +34,8 @@ final class DownloadsScreenTests: XCTestCase {
         XCTAssertGreaterThan(deletion.freedBytes, 0)
         let after = library.storageUsage()
         XCTAssertEqual(before.totalBytes - after.totalBytes, deletion.freedBytes, "the space reported is the space freed")
-        XCTAssertEqual(service.songs(in: .downloads).map(\.videoId), listed.filter { !chosen.contains($0) }.map(\.videoId))
+        let remaining = await service.songs(in: .downloads)
+        XCTAssertEqual(remaining.map(\.videoId), listed.filter { !chosen.contains($0) }.map(\.videoId))
         for song in chosen {
             let file = try XCTUnwrap(song.localUri.flatMap(URL.init(string:)))
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent) is gone")
@@ -146,7 +147,8 @@ final class DownloadsScreenTests: XCTestCase {
         let controller = await host(DownloadsScreen(), model: model, settle: 0.8)
         assertDrew(controller)
         XCTAssertEqual(service.folderReads.first, .downloads, "the page read its folder when it appeared")
-        let listing = LocalMusicListing(songs: service.songs(in: .downloads), collections: [], sort: model.settings.downloadedMusicSort, query: "")
+        let songs = await service.songs(in: .downloads)
+        let listing = LocalMusicListing(songs: songs, collections: [], sort: model.settings.downloadedMusicSort, query: "")
         XCTAssertEqual(listing.songs.map(\.title), ["Tone 1", "Tone 2", "Tone 3"])
 
         model.settings.downloadedMusicViewType = .grid
@@ -178,7 +180,8 @@ final class DownloadsScreenTests: XCTestCase {
         let (model, _) = makeDownloadsTestModel(self, service: service)
         let controller = await host(DownloadsScreen(), model: model, settle: 0.6)
         assertDrew(controller)
-        XCTAssertTrue(service.songs(in: .downloads).isEmpty)
+        let songs = await service.songs(in: .downloads)
+        XCTAssertTrue(songs.isEmpty)
         XCTAssertEqual(LocalFolder.downloads.emptyMessage, DownloadsText.noDownloadedTracks)
         XCTAssertNotEqual(DownloadsText.noDownloadedTracks, "no_downloaded_tracks", "the string table is bundled")
     }
@@ -188,9 +191,28 @@ final class DownloadsScreenTests: XCTestCase {
         let service = FakeDownloadsService(library: library)
         let directory = makeTemporaryDirectory(self)
         let file = try TestAudio.tone(seconds: 2, format: .m4a, in: directory, name: "Picked in Files")
-        let result = await service.importFiles(at: [file])
+        let result = await service.importFiles(at: [file], onProgress: { _ in })
         XCTAssertEqual(result.imported.count, 1)
-        XCTAssertEqual(service.songs(in: .localMusic).map(\.title), ["Picked in Files"])
+        let songs = await service.songs(in: .localMusic)
+        XCTAssertEqual(songs.map(\.title), ["Picked in Files"])
         XCTAssertTrue(LocalMusicImporter.isImportedID(result.imported[0].videoId))
+    }
+
+    func testWebDAVUploadProgressCanBeCancelled() async throws {
+        let service = FakeDownloadsService(library: makeTestDownloadLibrary(self))
+        service.holdUploads = true
+        let (_, context) = makeDownloadsTestModel(self, service: service)
+        let song = DownloadsFixtures.song("upload1", "Upload")
+
+        let upload = Task { await context.upload([song]) }
+        await service.waitForUploadStart()
+
+        XCTAssertTrue(context.isUploading)
+        XCTAssertEqual(context.uploadStates[song.videoId], .running(0.4))
+        context.cancelUpload()
+        await upload.value
+
+        XCTAssertFalse(context.isUploading)
+        XCTAssertTrue(context.uploadStates.isEmpty)
     }
 }

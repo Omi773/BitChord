@@ -219,7 +219,7 @@ struct AlertChoiceRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if checked {
-                    Image(systemName: "checkmark")
+                    Image(systemName: AppSymbol.check)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .accessibilityHidden(true)

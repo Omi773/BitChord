@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -6,6 +7,24 @@ extension AppDelegate {
     /// Process start: serve a share the Share Extension couldn't open the app for, whenever the
     /// app next comes to the front.
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if #available(iOS 26.0, *) {
+            BGTaskScheduler.shared.register(
+                forTaskWithIdentifier: DownloadBackgroundCoordinator.taskIdentifier,
+                using: nil
+            ) { task in
+                guard let continuedTask = task as? BGContinuedProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                Task { @MainActor in
+                    guard let model = SystemAppAccess.model() else {
+                        continuedTask.setTaskCompleted(success: false)
+                        return
+                    }
+                    model.downloadBackground.handle(continuedTask)
+                }
+            }
+        }
         MainActor.assumeIsolated {
             SharedLinkInbox.shared.start()
             WidgetLanguageMirror.shared.start()

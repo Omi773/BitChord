@@ -500,15 +500,15 @@ private struct BrowseContextMenuModifier: ViewModifier {
                     } else if let playlist = store.editablePlaylist(item.browseId) {
                         Task { await store.deletePlaylist(playlist) }
                     }
-                } label: { Label(confirmation, systemImage: "trash.fill") }
-            } label: { Label(row.label, systemImage: "trash") }
+                } label: { Label(confirmation, systemImage: AppSymbol.trashFilled) }
+            } label: { Label(row.label, systemImage: AppSymbol.trash) }
         case .deleteDownload(let confirmation):
             Menu {
                 Button(role: .destructive) {
                     guard let id = store.service.downloadRecordId(for: item.browseId) else { return }
                     store.service.deleteDownloadedCollection(id)
-                } label: { Label(confirmation, systemImage: "trash.fill") }
-            } label: { Label(row.label, systemImage: "trash") }
+                } label: { Label(confirmation, systemImage: AppSymbol.trashFilled) }
+            } label: { Label(row.label, systemImage: AppSymbol.trash) }
         }
     }
 

@@ -323,6 +323,112 @@ final class RemoteCommandWiringTests: XCTestCase {
         await waitUntil("the lock-screen scrub lands") { harness.player.position >= 1.9 }
     }
 
+    func testCommandAvailabilityFollowsQueueBoundariesAndHostLock() async throws {
+        let harness = PlayerHarness(test: self)
+        let songs = try (1...2).map { try harness.song("remote-availability-\($0)") }
+        harness.player.play(songs, startAt: 0)
+        await waitUntil("the first track is playing") { harness.engine.isPlaying }
+        await waitUntil("next is available") { harness.remote.availability.hasItem && harness.remote.availability.canGoNext }
+        await waitUntil("seeking is available for the known track") { harness.remote.availability.canSeek }
+        XCTAssertFalse(harness.remote.availability.canGoPrevious)
+
+        harness.player.pause()
+        XCTAssertTrue(harness.player.next())
+        await waitUntil("the last track disables next") {
+            harness.remote.availability.hasItem && !harness.remote.availability.canGoNext && harness.remote.availability.canGoPrevious
+        }
+        XCTAssertTrue(harness.remote.availability.canSeek)
+
+        harness.queue.party = AutoplayPartyContext(code: "ABC123", yourMemberId: "me", members: [], partyAutoplayEnabled: false,
+                                                   hostOnlyControl: true, controlsLocked: true, upcomingTracks: [])
+        await waitUntil("the host lock disables transport capabilities") {
+            harness.remote.availability.hasItem && !harness.remote.availability.canGoNext
+                && !harness.remote.availability.canGoPrevious && !harness.remote.availability.canSeek
+        }
+    }
+
+    func testSystemSeekPersistsTheEngineClampedPosition() async throws {
+        let directory = makeTemporaryDirectory(self)
+        let store = JSONFileStore(directory: directory)
+        let harness = PlayerHarness(test: self, lastPlayed: LastPlayedStore(store: store))
+        let song = try harness.song("remote-seek-clamped", seconds: 12)
+        harness.player.play([song], startAt: 0)
+        await waitUntil("the track is playing with a known duration") { harness.engine.isPlaying && harness.player.duration >= 12 }
+        harness.player.pause()
+
+        XCTAssertEqual(harness.remote.fire(.changePlaybackPosition(100)), .success)
+        XCTAssertEqual(harness.engine.position, harness.player.duration, accuracy: 0.1,
+                       "the engine clamps the requested position to the known track length")
+
+        let restored = try XCTUnwrap(LastPlayedStore(store: JSONFileStore(directory: directory)).load())
+        XCTAssertLessThanOrEqual(abs(restored.positionMs - Int64(harness.engine.position * 1_000)), 100,
+                                 "the restart position matches the seek the engine actually accepted")
+    }
+
+    func testSystemSeekDuringStreamResolutionIsAppliedWhenTheTrackOpens() async throws {
+        let harness = PlayerHarness(test: self)
+        let song = try harness.song("remote-seek-opening", seconds: 30)
+        let gate = harness.resolver.gate(song.videoId)
+        defer { gate.open() }
+        harness.player.play([song], startAt: 0)
+        await waitUntil("the stream resolve is in flight") { harness.resolver.requestedIds.contains(song.videoId) }
+        await waitUntil("seek is available from the catalogue duration") { harness.remote.availability.canSeek }
+
+        XCTAssertEqual(harness.remote.fire(.changePlaybackPosition(6)), .success)
+        XCTAssertEqual(harness.engine.position, 6, accuracy: 0.01)
+        gate.open()
+
+        await waitUntil("the track opens at the requested system position") {
+            harness.engine.isPlaying && abs(harness.engine.position - 6) < 0.2
+        }
+        XCTAssertEqual(harness.player.currentSong?.videoId, song.videoId)
+    }
+
+    func testPreviousBecomesAvailableOnlyAfterTheTenSecondRestartThreshold() async throws {
+        let harness = PlayerHarness(test: self)
+        let song = try harness.song("remote-previous-threshold", seconds: 30)
+        harness.player.play([song], startAt: 0)
+        await waitUntil("the track is playing with a known duration") { harness.engine.isPlaying && harness.player.duration >= 30 }
+        harness.player.pause()
+
+        harness.player.seek(to: 9.5)
+        await waitUntil("the seek before the threshold lands") { abs(harness.player.position - 9.5) < 0.01 }
+        XCTAssertFalse(harness.remote.availability.canGoPrevious)
+
+        harness.player.seek(to: 10.5)
+        await waitUntil("the seek passes the restart threshold") {
+            harness.remote.availability.canGoPrevious && harness.player.position > 10
+        }
+        harness.player.seek(to: 10)
+        await waitUntil("previous is disabled again at exactly ten seconds") {
+            abs(harness.player.position - 10) < 0.01 && !harness.remote.availability.canGoPrevious
+        }
+        XCTAssertTrue(harness.remote.availability.hasItem)
+    }
+
+    func testRestoredQueuePublishesItsRemoteCommandAvailabilityWhilePaused() async throws {
+        let store = JSONFileStore(directory: makeTemporaryDirectory(self))
+        let songs: [Song]
+        do {
+            let first = PlayerHarness(test: self, lastPlayed: LastPlayedStore(store: store))
+            songs = try (1...3).map { try first.song("remote-restored-\($0)") }
+            first.player.play(songs, startAt: 1)
+            first.player.flushPersistence()
+            first.engine.shutdown()
+        }
+
+        let relaunched = PlayerHarness(test: self, lastPlayed: LastPlayedStore(store: store))
+        for song in songs {
+            relaunched.resolver.serve(song.videoId, from: try TestAudio.tone(seconds: 8, in: relaunched.directory, name: song.videoId))
+        }
+        XCTAssertTrue(relaunched.player.restore())
+        await waitUntil("the restored queue's commands are available") {
+            relaunched.remote.availability.hasItem && relaunched.remote.availability.canGoNext
+                && relaunched.remote.availability.canGoPrevious && relaunched.remote.availability.canSeek
+        }
+        XCTAssertFalse(relaunched.engine.playWhenReady, "restored playback stays paused")
+    }
+
     func testWithNothingLoadedCommandsSayThereIsNothingToControl() {
         let harness = PlayerHarness(test: self)
         XCTAssertEqual(harness.remote.fire(.nextTrack), .noActionableNowPlayingItem)

@@ -63,9 +63,9 @@ let modules: [(name: String, dependencies: [Target.Dependency])] = [
 let extraTestDependencies: [String: [String]] = [
     "AudioCache": ["StreamResolution"],
     "Downloads": ["StreamResolution"],
-    // The Playback tests name AudioDSP's LoudnessReadout directly (the processor protocol hands one
-    // to the engine); declaring it keeps that a contract rather than a transitive accident.
-    "Playback": ["AudioDSP"],
+    // The Playback tests name AudioDSP's LoudnessReadout and BitChordCore's Song directly;
+    // declaring them keeps those imports a contract rather than a transitive accident.
+    "Playback": ["AudioDSP", "BitChordCore"],
 ]
 
 // Resources a module ships, keyed by module name.

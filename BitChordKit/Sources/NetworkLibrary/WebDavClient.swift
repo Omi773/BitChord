@@ -12,6 +12,24 @@ import os
 
 private let webdavLog = Logger(subsystem: "com.music.bitchord", category: "NetworkLibrary")
 
+final class WebDavUploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (Int64) -> Void
+
+    init(onProgress: @escaping @Sendable (Int64) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        onProgress(totalBytesSent)
+    }
+}
+
 /// A minimal WebDAV client over an injected `URLSession` (so tests can stub
 /// it with `URLProtocolStub` from BitChordTestSupport).
 public struct WebDavClient: Sendable {
@@ -91,9 +109,11 @@ public struct WebDavClient: Sendable {
         var dirs = [root]
         var visited = Set<String>()
         while let dir = dirs.popLast(), foundAudio.count < maxFiles {
+            try Task.checkCancellation()
             guard visited.insert(dir.lowercased()).inserted else { continue }
             let entries = try await propfind(dirUrl: dir, credentials: credentials)
             for entry in entries {
+                try Task.checkCancellation()
                 if entry.isCollection {
                     if !visited.contains(entry.url.lowercased()) { dirs.append(entry.url) }
                 } else {
@@ -178,11 +198,8 @@ public struct WebDavClient: Sendable {
     /// atomic: a 412 comes back instead of a clobbered file when something
     /// else won the race between `exists` and this call.
     ///
-    /// Progress is coarse by design: `URLSession`'s async upload has no
-    /// byte callback, and a delegate session would break stub injection, so
-    /// `onProgress` fires with 0 up front and the full length on completion.
-    /// Uploads run in the foreground and the per-track state still flips
-    /// Queued → Running → Done around the transfer.
+    /// `onProgress` reports bytes as URLSession sends them. Uploads run in
+    /// the foreground and the per-track state flips Queued → Running → Done.
     public func putFile(
         fileUrl: String,
         data: Data,
@@ -200,7 +217,8 @@ public struct WebDavClient: Sendable {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         onProgress?(0)
-        let (_, response) = try await session.upload(for: request, from: data)
+        let delegate = onProgress.map { WebDavUploadProgressDelegate(onProgress: $0) }
+        let (_, response) = try await session.upload(for: request, from: data, delegate: delegate)
         let code = (response as? HTTPURLResponse)?.statusCode ?? -1
         switch code {
         case 200...299:
@@ -232,9 +250,10 @@ public struct WebDavClient: Sendable {
         if let auth = credentials.authHeader {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
-        let total = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? -1
+        let total = (try? FileManager.default.attributesOfItem(atPath: fileURL.path(percentEncoded: false))[.size] as? NSNumber)?.int64Value ?? -1
         onProgress?(0)
-        let (_, response) = try await session.upload(for: request, fromFile: fileURL)
+        let delegate = onProgress.map { WebDavUploadProgressDelegate(onProgress: $0) }
+        let (_, response) = try await session.upload(for: request, fromFile: fileURL, delegate: delegate)
         let code = (response as? HTTPURLResponse)?.statusCode ?? -1
         switch code {
         case 200...299:

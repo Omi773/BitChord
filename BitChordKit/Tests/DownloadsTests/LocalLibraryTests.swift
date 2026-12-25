@@ -107,7 +107,7 @@ final class DownloadLibraryStorageTests: XCTestCase {
         try Data([1]).write(to: oldFile)
         try Data([2]).write(to: newFile)
         let original = DownloadLibrary(store: store)
-        original.remember(asked: song("old"), fetched: song("old"), file: oldFile)
+        try original.remember(asked: song("old"), fetched: song("old"), file: oldFile)
         let target = DownloadTarget(id: "album", title: "Album")
         original.rememberCollection(target, songs: [song("old")])
         let libraryFile = store.records.url(for: "library.json")
@@ -120,7 +120,7 @@ final class DownloadLibraryStorageTests: XCTestCase {
         try Data([9]).write(to: sentinel)
 
         let library = DownloadLibrary(store: store)
-        library.remember(asked: song("new"), fetched: song("new"), file: newFile)
+        try library.remember(asked: song("new"), fetched: song("new"), file: newFile)
         library.rememberCollection(target, songs: [song("new")])
         XCTAssertEqual(library.songs().map(\.videoId), ["new"])
         XCTAssertEqual(try Data(contentsOf: sentinel), Data([9]))
@@ -139,9 +139,30 @@ final class DownloadLibraryStorageTests: XCTestCase {
         let corrupt = Data("invalid JSON".utf8)
         try corrupt.write(to: libraryFile)
         let recovered = DownloadLibrary(store: store)
-        recovered.remember(asked: song("new"), fetched: song("new"), file: newFile)
+        try recovered.remember(asked: song("new"), fetched: song("new"), file: newFile)
         XCTAssertEqual(try Data(contentsOf: libraryFile.appendingPathExtension("corrupt")), corrupt)
         XCTAssertEqual(DownloadLibrary(store: store).songs().map(\.videoId), ["new"])
+    }
+
+    func testFailedDownloadRecordWriteRollsBackTheInMemoryRecord() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        try store.prepare()
+        let file = store.tracksDirectory.appending(path: "New.m4a")
+        try Data("audio".utf8).write(to: file)
+        let library = DownloadLibrary(store: store)
+        let recordFile = store.records.url(for: "library.json")
+        try FileManager.default.createDirectory(at: recordFile, withIntermediateDirectories: false)
+        let sentinel = recordFile.appending(path: "keep")
+        try Data("keep".utf8).write(to: sentinel)
+
+        XCTAssertThrowsError(try library.remember(asked: song("new"), fetched: song("new"), file: file))
+        XCTAssertFalse(library.isDownloaded("new"), "a failed save must not leave a success-shaped in-memory record")
+        XCTAssertNil(library.records["new"])
+        XCTAssertEqual(try Data(contentsOf: sentinel), Data("keep".utf8))
+
+        try FileManager.default.removeItem(at: recordFile)
+        try library.remember(asked: song("new"), fetched: song("new"), file: file)
+        XCTAssertTrue(library.isDownloaded("new"))
     }
 
     func testDeletingACollectionKeepsSharedAndIndividuallyRequestedTracksAfterRelaunch() async throws {
@@ -154,7 +175,7 @@ final class DownloadLibraryStorageTests: XCTestCase {
         harness.manager.download([tracks[1]])
         // An alias in another collection protects the physical file too.
         let sharedFile = try XCTUnwrap(harness.library.savedFileURL(for: "shared"))
-        harness.library.remember(asked: song("alias"), fetched: tracks[0], file: sharedFile)
+        try harness.library.remember(asked: song("alias"), fetched: tracks[0], file: sharedFile)
         harness.library.rememberCollection(DownloadTarget(id: "aliases", title: "Aliases"), songs: [song("alias")])
         let library = DownloadLibrary(store: harness.library.store)
 
@@ -267,6 +288,19 @@ final class DownloadLibraryStorageTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(harness.library.song(for: "s2")?.thumbnailUrl).hasPrefix("file://"))
     }
 
+    func testExplicitStatusSurvivesDownloadAndLibraryReload() async throws {
+        let harness = DownloadHarness(root: try makeTemporaryDirectory())
+        harness.serveYouTube(Data(repeating: 3, count: 4_000))
+        var explicit = song("explicit", title: "Explicit")
+        explicit.isExplicit = true
+        harness.manager.enqueue(explicit)
+        await harness.manager.waitUntilIdle()
+
+        XCTAssertEqual(harness.library.song(for: "explicit")?.isExplicit, true)
+        let reopened = DownloadLibrary(store: harness.library.store)
+        XCTAssertEqual(reopened.song(for: "explicit")?.isExplicit, true)
+    }
+
     /// A record outliving its file is pruned the first time it is read, every alias with it.
     func testAFileGoneFromUnderItsRecordIsPrunedOnRead() async throws {
         let harness = DownloadHarness(root: try makeTemporaryDirectory())
@@ -343,6 +377,11 @@ final class LocalMusicImportTests: XCTestCase {
                                                  cover: TestImages.image(width: 300, height: 300, type: .jpeg), coverIsPng: false))
         try tagged.write(to: file)
         return file
+    }
+
+    private func fixtureWav(_ url: URL) throws -> URL {
+        try Data(contentsOf: TestAudio.wavFixture).write(to: url)
+        return url
     }
 
     func testAPickedFileIsCopiedInWithItsOwnTagsAndCover() async throws {
@@ -447,6 +486,76 @@ final class LocalMusicImportTests: XCTestCase {
         let deletion = library.delete([track.videoId])
         XCTAssertEqual(deletion.freedBytes, size)
         XCTAssertTrue(library.songs().isEmpty)
+    }
+
+    func testProgressReportsTheCurrentFileBytesAndCompletedFiles() async throws {
+        final class Progress: @unchecked Sendable { var values: [LocalImportProgress] = [] }
+        let dir = try makeTemporaryDirectory()
+        let picked = try fixtureWav(dir.appending(path: "Progress.wav"))
+        let library = DownloadLibrary(store: DownloadStore(root: dir.appending(path: "store")))
+        let progress = Progress()
+
+        let result = await LocalMusicImporter(library: library).importItems(at: [picked]) { progress.values.append($0) }
+
+        XCTAssertEqual(result.imported.count, 1)
+        XCTAssertTrue(progress.values.contains { $0.currentFile == "Progress.wav" && $0.currentFileBytes > 0 })
+        XCTAssertEqual(progress.values.last?.completedFiles, 1)
+        XCTAssertEqual(progress.values.last?.totalFiles, 1)
+    }
+
+    func testAStalePickedFileReportsLostAccessWithoutAddingARecord() async throws {
+        let dir = try makeTemporaryDirectory()
+        let picked = dir.appending(path: "Expired.m4a")
+        try Data("stale bookmark".utf8).write(to: picked)
+        try FileManager.default.removeItem(at: picked)
+        let library = DownloadLibrary(store: DownloadStore(root: dir.appending(path: "store")))
+
+        let result = await LocalMusicImporter(library: library).importItems(at: [picked])
+
+        XCTAssertTrue(result.imported.isEmpty)
+        XCTAssertTrue(result.skipped.first?.reason.contains("access may have expired") == true)
+        XCTAssertTrue(library.songs().isEmpty)
+    }
+
+    func testCancellingDuringCopyRemovesThePartialFile() async throws {
+        final class TaskBox: @unchecked Sendable { var task: Task<LocalImportResult, Never>? }
+        let dir = try makeTemporaryDirectory()
+        let picked = try fixtureWav(dir.appending(path: "Cancelled.wav"))
+        let store = DownloadStore(root: dir.appending(path: "store"))
+        let library = DownloadLibrary(store: store)
+        let importer = LocalMusicImporter(library: library)
+        let box = TaskBox()
+        let task = Task {
+            await importer.importItems(at: [picked]) { progress in
+                if progress.currentFileBytes > 0 { box.task?.cancel() }
+            }
+        }
+        box.task = task
+
+        let result = await task.value
+
+        XCTAssertTrue(result.cancelled)
+        XCTAssertTrue(result.imported.isEmpty)
+        XCTAssertTrue(library.records.isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: store.stagingDirectory.path(percentEncoded: false)).isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: store.importedDirectory.path(percentEncoded: false)).isEmpty)
+    }
+
+    func testFailedImportRecordWriteRemovesTheUncommittedCopy() async throws {
+        let dir = try makeTemporaryDirectory()
+        let picked = try fixtureWav(dir.appending(path: "Unrecorded.wav"))
+        let store = DownloadStore(root: dir.appending(path: "store"))
+        try store.prepare()
+        let library = DownloadLibrary(store: store)
+        let recordPath = store.records.url(for: "library.json")
+        try FileManager.default.createDirectory(at: recordPath, withIntermediateDirectories: false)
+
+        let result = await LocalMusicImporter(library: library).importItems(at: [picked])
+
+        XCTAssertTrue(result.imported.isEmpty)
+        XCTAssertTrue(library.records.isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: store.importedDirectory.path(percentEncoded: false)).isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: store.stagingDirectory.path(percentEncoded: false)).isEmpty)
     }
 }
 

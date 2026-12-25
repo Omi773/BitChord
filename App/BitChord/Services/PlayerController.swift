@@ -232,6 +232,15 @@ final class PlayerController {
     var isAutoplayEnabled: Bool { queue.isAutoplayEnabled }
     /// A Listen Together host holds the controls.
     var controlsLocked: Bool { queue.controlsLocked }
+    private var remoteCommandAvailability: RemoteCommandAvailability {
+        let hasItem = currentSong != nil
+        return RemoteCommandAvailability(
+            hasItem: hasItem,
+            canGoNext: hasItem && !controlsLocked && hasNext,
+            canGoPrevious: hasItem && !controlsLocked && (hasPrevious || engine.position > AudioPlayerEngine.backRestartsAfter),
+            canSeek: hasItem && !controlsLocked && duration > 0
+        )
+    }
     var sections: QueueSections { QueueSections(queue: queue.state.songs, currentIndex: queue.state.currentIndex, showHistory: settings.showQueueHistory) }
 
     /// The caption above the artwork: "Played by …", "Playing … Radio", "Playing from …".
@@ -383,10 +392,18 @@ final class PlayerController {
     func move(from: Int, to: Int) -> QueueEditResult { refusalNotice(queue.moveInQueue(from: from, to: to)) }
 
     @discardableResult
+    func togglePin(at index: Int) -> QueueEditResult { refusalNotice(queue.togglePinnedQueueItem(at: index)) }
+
+    @discardableResult
     func remove(at index: Int) -> QueueEditResult { refusalNotice(queue.removeFromQueue(at: index)) }
 
     @discardableResult
     func clearQueue() -> QueueEditResult { refusalNotice(queue.clearUserQueue()) }
+
+    var canUndoClearQueue: Bool { queue.canUndoClearUserQueue }
+
+    @discardableResult
+    func undoClearQueue() -> QueueEditResult { refusalNotice(queue.undoClearUserQueue()) }
 
     // MARK: - Transport
 
@@ -459,7 +476,7 @@ final class PlayerController {
         // Here rather than in the checkpoint handler, which drops zeros: a seek to the start is real. The engine's
         // position is the clamped target.
         if let song = currentSong { lastCheckpointMs[Self.itemID(for: song)] = Int64(engine.position * 1_000) }
-        queue.recordPlayhead(positionMs: Int64(seconds * 1_000), isPlaying: engine.isPlaying)
+        queue.recordPlayhead(positionMs: Int64(engine.position * 1_000), isPlaying: engine.isPlaying)
         if isInParty { partySeekIntent?() }
     }
 
@@ -924,6 +941,11 @@ final class PlayerController {
         // cache reads ahead for the new neighbours.
         trackers.append(ChangeTracker.track({ [weak self] in self?.upcomingKey ?? [] }, initial: false) { [weak self] _ in
             self?.engine.upcomingItemDidChange()
+        })
+        // The system's previous button follows the same queue boundary and ten-second restart rule as
+        // the in-app control; queue, lock, duration and playhead changes all update it.
+        trackers.append(ChangeTracker.track({ [weak self] in self?.remoteCommandAvailability ?? .unavailable }) { [weak self] availability in
+            self?.engine.updateRemoteCommandAvailability(availability)
         })
         // Read-ahead watches a deeper window than the engine's preload: a reorder that leaves the
         // immediate next track alone still moves the one after it, and the cache must chase

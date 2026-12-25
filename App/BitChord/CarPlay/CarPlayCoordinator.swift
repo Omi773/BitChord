@@ -20,7 +20,14 @@ final class CarPlayCoordinator: NSObject {
     /// Song rows on screen, so the playing marker follows the player rather than the moment the
     /// row was drawn.
     private var songRows: [(videoId: String, item: WeakRow<CPListItem>)] = []
+    private weak var upNextTemplate: CPListTemplate?
+    private var upNextQueueTracker: ChangeTracker?
     private var trackers: [ChangeTracker] = []
+
+    private struct UpNextState: Equatable {
+        var queue: PlaybackQueueState
+        var controlsLocked: Bool
+    }
     private let isPinnedToOriginal: (String) -> Bool
 
     init(library: CarLibrary, player: PlayerController, isPinnedToOriginal: @escaping (String) -> Bool = { OriginalVersion.shared.isPinned($0) }) {
@@ -51,6 +58,9 @@ final class CarPlayCoordinator: NSObject {
         CPNowPlayingTemplate.shared.remove(self)
         openLists = [:]
         songRows = []
+        upNextQueueTracker?.cancel()
+        upNextQueueTracker = nil
+        upNextTemplate = nil
         interfaceController?.delegate = nil
         interfaceController = nil
     }
@@ -245,21 +255,44 @@ final class CarPlayCoordinator: NSObject {
 
     /// The queue, as the car's Up Next list; choosing a row jumps there.
     func makeUpNextTemplate() -> CPListTemplate {
+        if upNextQueueTracker == nil {
+            upNextQueueTracker = ChangeTracker.track({ [weak self] in
+                guard let self else { return UpNextState(queue: PlaybackQueueState(), controlsLocked: false) }
+                return UpNextState(queue: self.player.queueState, controlsLocked: self.player.controlsLocked)
+            }, initial: false) { [weak self] _ in
+                self?.refreshUpNext()
+            }
+        }
+        let template = CPListTemplate(title: L10n.upNext, sections: [upNextSection()])
+        upNextTemplate = template
+        return template
+    }
+
+    private func refreshUpNext() {
+        guard let upNextTemplate else { return }
+        upNextTemplate.updateSections([upNextSection()])
+    }
+
+    private func upNextSection() -> CPListSection {
         let songs = player.songs
         let current = player.currentIndex
         let window = Self.upNextWindow(count: songs.count, current: current, limit: CPListTemplate.maximumItemCount)
         let items = window.map { index -> CPListItem in
             let song = songs[index]
+            let queueEntryId = song.queueEntryId
             let item = CPListItem(text: song.title, detailText: song.artist)
             item.isPlaying = index == current
+            item.isEnabled = !player.controlsLocked
             loadArtwork(song.artworkURL(at: ArtworkSize.row), into: item)
             item.handler = { [weak self] _, completion in
-                _ = self?.player.jump(to: index)
-                completion()
+                defer { completion() }
+                guard let self, !self.player.controlsLocked, let queueEntryId,
+                      let currentIndex = self.player.songs.firstIndex(where: { $0.queueEntryId == queueEntryId }) else { return }
+                _ = self.player.jump(to: currentIndex)
             }
             return item
         }
-        return CPListTemplate(title: L10n.upNext, sections: [CPListSection(items: items)])
+        return CPListSection(items: items)
     }
 
     /// The rows the car can show: a car caps a list (as low as a dozen rows), so a long queue is

@@ -192,6 +192,41 @@ final class LibraryShelfLogicTests: XCTestCase {
         }
     }
 
+    func testLibraryCategoryAndQueryFiltersComposeWithoutChangingOrder() {
+        let playlists = HomeShelf(title: "Playlists", items: [
+            CollectionsFixtures.card("VLb", "Blue Morning"),
+            CollectionsFixtures.card("VLa", "Amber Evening"),
+        ])
+        let albums = HomeShelf(title: "Albums", items: [
+            CollectionsFixtures.card("MPRE2", "Blue Train"),
+            CollectionsFixtures.card("MPRE1", "Amber")
+        ])
+        let artists = HomeShelf(title: "Artists", items: [CollectionsFixtures.card("UC1", "Blue Note")])
+
+        let result = LibraryShelfFilter.apply([playlists, albums, artists], filter: .albums, query: "blue")
+        XCTAssertEqual(result.map(\.title), ["Albums"])
+        XCTAssertEqual(result[0].items.map(\.title), ["Blue Train"])
+
+        let all = LibraryShelfFilter.apply([playlists, albums, artists], filter: .all, query: "blue")
+        XCTAssertEqual(all.map(\.title), ["Playlists", "Albums", "Artists"])
+        XCTAssertEqual(all.map { $0.items.map(\.title) }, [["Blue Morning"], ["Blue Train"], ["Blue Note"]])
+        XCTAssertTrue(LibraryShelfFilter.apply([playlists], filter: .playlists, query: "no match").isEmpty)
+    }
+
+    func testDownloadedFilterShowsOnlyDownloadedItemsInTheirOriginalOrder() {
+        let onDevice = HomeShelf(title: "On device", items: [
+            CollectionsFixtures.card(LocalBrowseID.playlistPrefix + "second", "Second download"),
+            CollectionsFixtures.card(LocalBrowseID.all, "Local music"),
+            CollectionsFixtures.card(LocalBrowseID.downloads, "Downloads"),
+            CollectionsFixtures.card(LocalBrowseID.playlistPrefix + "first", "First download"),
+        ])
+        let downloaded = LibraryShelfFilter.apply([onDevice], filter: .downloaded, query: "download",
+                                                  downloadedBrowseIDs: [LocalBrowseID.playlistPrefix + "first",
+                                                                        LocalBrowseID.playlistPrefix + "second"])
+        XCTAssertEqual(downloaded.map(\.title), ["On device"])
+        XCTAssertEqual(downloaded[0].items.map(\.title), ["Second download", "Downloads", "First download"])
+    }
+
     func testTheGridFitsTwoToFiveColumns() {
         XCTAssertEqual(CollectionsMetrics.gridColumns(available: 361), 2)
         XCTAssertEqual(CollectionsMetrics.gridColumns(available: 700), 4)

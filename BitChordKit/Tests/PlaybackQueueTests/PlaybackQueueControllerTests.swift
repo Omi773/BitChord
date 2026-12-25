@@ -220,6 +220,24 @@ final class PlaybackQueueControllerTests: XCTestCase {
         XCTAssertEqual(intents, 2)
     }
 
+    func testPinnedTracksStayAheadOfLaterAdditionsAndUnpinAccessibly() {
+        controller.setItems([
+            testSong("now"), testSong("user", tier: .userQueue), testSong("context"), testSong("radio", tier: .autoplay)
+        ], startIndex: 0)
+        XCTAssertEqual(controller.togglePinnedQueueItem(at: 2), .done)
+        XCTAssertEqual(controller.state.currentSong?.videoId, "now")
+        XCTAssertEqual(controller.state.sections.pinned.map(\.song.videoId), ["context"])
+        XCTAssertEqual(controller.state.ids, ["now", "context", "user", "radio"])
+
+        XCTAssertEqual(controller.addToQueue(testSong("later")), .added(count: 1))
+        XCTAssertEqual(controller.state.ids, ["now", "context", "user", "later", "radio"])
+        XCTAssertEqual(controller.state.sections.pinned.map(\.song.videoId), ["context"])
+        XCTAssertEqual(controller.togglePinnedQueueItem(at: 1), .done)
+        XCTAssertEqual(controller.state.sections.pinned.map(\.song.videoId), [])
+        XCTAssertEqual(controller.state.ids, ["now", "context", "user", "later", "radio"])
+        XCTAssertEqual(controller.state.currentSong?.videoId, "now")
+    }
+
     func testProgrammaticMovesTrackThePlayingEntry() {
         controller.setItems([testSong("a"), testSong("b"), testSong("c"), testSong("d")], startIndex: 1)
         controller.moveItem(from: 1, to: 3)
@@ -252,7 +270,22 @@ final class PlaybackQueueControllerTests: XCTestCase {
         XCTAssertTrue(controller.state.sections.canClearUserQueue)
         XCTAssertEqual(controller.clearUserQueue(), .done)
         XCTAssertEqual(controller.state.ids, ["now", "c1", "a1"])
+        XCTAssertTrue(controller.canUndoClearUserQueue)
         XCTAssertEqual(controller.clearUserQueue(), .ignored)
+        XCTAssertEqual(controller.undoClearUserQueue(), .done)
+        XCTAssertEqual(controller.state.ids, ["now", "u1", "c1", "u2", "a1"])
+        XCTAssertEqual(controller.state.currentSong?.videoId, "now", "undo leaves the playing track untouched")
+        XCTAssertFalse(controller.canUndoClearUserQueue)
+    }
+
+    func testUndoClearExpiresWhenAnotherQueueEditChangesTheTimeline() {
+        controller.setItems([testSong("now"), testSong("u1", tier: .userQueue), testSong("context")], startIndex: 0)
+        XCTAssertEqual(controller.clearUserQueue(), .done)
+        XCTAssertTrue(controller.canUndoClearUserQueue)
+        XCTAssertEqual(controller.addToQueue(testSong("new")), .added(count: 1))
+        XCTAssertFalse(controller.canUndoClearUserQueue)
+        XCTAssertEqual(controller.undoClearUserQueue(), .ignored)
+        XCTAssertEqual(controller.state.ids, ["now", "new", "context"])
     }
 
     // MARK: Skipping and repeat

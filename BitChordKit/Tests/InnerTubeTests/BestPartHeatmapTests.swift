@@ -23,7 +23,12 @@ final class BestPartHeatmapTests: XCTestCase {
     }
 
     private var curve: [Float] {
-        (0..<100).map { $0 == 0 ? 1 : 0.6 - 0.003 * Float($0) + (($0 >= 40 && $0 <= 50) ? 0.25 : 0) }
+        (0..<100).map { index in
+            guard index != 0 else { return 1 }
+            let slope = 0.6 - 0.003 * Float(index)
+            let bridge: Float = (40...50).contains(index) ? 0.25 : 0
+            return slope + bridge
+        }
     }
 
     func testTheHeatMarkersAreReadOutOfTheNextAnswer() throws {

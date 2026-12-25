@@ -1,6 +1,23 @@
 import Foundation
 import MediaPlayer
 
+/// Which system commands currently have an action in the playback session.
+public struct RemoteCommandAvailability: Equatable, Sendable {
+    public let hasItem: Bool
+    public let canGoNext: Bool
+    public let canGoPrevious: Bool
+    public let canSeek: Bool
+
+    public init(hasItem: Bool = false, canGoNext: Bool = false, canGoPrevious: Bool = false, canSeek: Bool = false) {
+        self.hasItem = hasItem
+        self.canGoNext = canGoNext
+        self.canGoPrevious = canGoPrevious
+        self.canSeek = canSeek
+    }
+
+    public static let unavailable = RemoteCommandAvailability()
+}
+
 /// Registers the engine's remote-command handler with the system. The default wraps
 /// `MPRemoteCommandCenter`; tests inject a fake and call the handler directly (an
 /// `MPRemoteCommandEvent` can't be constructed outside the system).
@@ -8,8 +25,14 @@ import MediaPlayer
 public protocol RemoteCommandRegistering: AnyObject {
     func activate(handler: @escaping @MainActor (RemoteCommand) -> RemoteCommandResult)
     func deactivate()
+    /// Enables only commands that have an action in the current queue and playhead state.
+    func updateAvailability(_ availability: RemoteCommandAvailability)
     /// Lights the like/dislike buttons for the current item.
     func updateFeedback(isLiked: Bool, isDisliked: Bool)
+}
+
+public extension RemoteCommandRegistering {
+    func updateAvailability(_ availability: RemoteCommandAvailability) {}
 }
 
 /// `MPRemoteCommandCenter.shared()`.
@@ -17,6 +40,8 @@ public protocol RemoteCommandRegistering: AnyObject {
 public final class SystemRemoteCommandCenter: RemoteCommandRegistering {
     private let center: MPRemoteCommandCenter
     private var targets: [(MPRemoteCommand, Any)] = []
+    private var isActive = false
+    private var availability = RemoteCommandAvailability.unavailable
     /// Whether the lock screen shows ±15 s skip buttons. Off: on iOS they *replace* next/previous,
     /// which is right for a podcast app and wrong for this one.
     public var showsSkipIntervals: Bool
@@ -33,8 +58,9 @@ public final class SystemRemoteCommandCenter: RemoteCommandRegistering {
 
     public func activate(handler: @escaping @MainActor (RemoteCommand) -> RemoteCommandResult) {
         deactivate()
+        isActive = true
         func add(_ command: MPRemoteCommand, _ map: @escaping (MPRemoteCommandEvent) -> RemoteCommand?) {
-            command.isEnabled = true
+            command.isEnabled = false
             let target = command.addTarget { event in
                 guard let mapped = map(event) else { return .commandFailed }
                 return Self.onMain { handler(mapped) }.status
@@ -58,24 +84,46 @@ public final class SystemRemoteCommandCenter: RemoteCommandRegistering {
         center.skipBackwardCommand.preferredIntervals = [15]
         add(center.skipForwardCommand) { event in .skipForward((event as? MPSkipIntervalCommandEvent)?.interval ?? 15) }
         add(center.skipBackwardCommand) { event in .skipBackward((event as? MPSkipIntervalCommandEvent)?.interval ?? 15) }
-        center.skipForwardCommand.isEnabled = showsSkipIntervals
-        center.skipBackwardCommand.isEnabled = showsSkipIntervals
         center.likeCommand.localizedTitle = "Like"
         center.likeCommand.localizedShortTitle = "Like"
         center.dislikeCommand.localizedTitle = "Dislike"
         center.dislikeCommand.localizedShortTitle = "Dislike"
         add(center.likeCommand) { [center] _ in .like(wasActive: center.likeCommand.isActive) }
         add(center.dislikeCommand) { [center] _ in .dislike(wasActive: center.dislikeCommand.isActive) }
-        center.likeCommand.isEnabled = showsFeedbackCommands
-        center.dislikeCommand.isEnabled = showsFeedbackCommands
+        applyAvailability()
     }
 
     public func deactivate() {
+        isActive = false
         for (command, target) in targets {
             command.removeTarget(target)
             command.isEnabled = false
         }
         targets.removeAll()
+        availability = .unavailable
+    }
+
+    public func updateAvailability(_ availability: RemoteCommandAvailability) {
+        guard availability != self.availability else { return }
+        self.availability = availability
+        if isActive { applyAvailability() }
+    }
+
+    private func applyAvailability() {
+        guard isActive else { return }
+        let hasItem = availability.hasItem
+        center.playCommand.isEnabled = hasItem
+        center.pauseCommand.isEnabled = hasItem
+        center.togglePlayPauseCommand.isEnabled = hasItem
+        center.stopCommand.isEnabled = hasItem
+        center.nextTrackCommand.isEnabled = hasItem && availability.canGoNext
+        center.previousTrackCommand.isEnabled = hasItem && availability.canGoPrevious
+        center.changePlaybackPositionCommand.isEnabled = hasItem && availability.canSeek
+        center.changePlaybackRateCommand.isEnabled = hasItem
+        center.skipForwardCommand.isEnabled = showsSkipIntervals && hasItem && availability.canSeek
+        center.skipBackwardCommand.isEnabled = showsSkipIntervals && hasItem && availability.canSeek
+        center.likeCommand.isEnabled = showsFeedbackCommands && hasItem
+        center.dislikeCommand.isEnabled = showsFeedbackCommands && hasItem
     }
 
     public func updateFeedback(isLiked: Bool, isDisliked: Bool) {

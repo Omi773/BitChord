@@ -41,6 +41,14 @@ final class SongModelTests: XCTestCase {
         XCTAssertEqual(decoded, song)
     }
 
+    func testQueuePinStateRoundTripsAndDefaultsOffForOlderJSON() throws {
+        let pinned = Song(videoId: "pinned", title: "Pinned", artist: "Artist", queuePinned: true)
+        let encoded = try JSONEncoder().encode(pinned)
+        XCTAssertTrue(try JSONDecoder().decode(Song.self, from: encoded).queuePinned)
+        let older = try JSONDecoder().decode(Song.self, from: Data(#"{"videoId":"old","title":"Old","artist":"Artist"}"#.utf8))
+        XCTAssertFalse(older.queuePinned)
+    }
+
     func testAQueueSurvivesAJSONFileStoreRoundTrip() throws {
         let store = JSONFileStore(directory: try makeTemporaryDirectory())
         let queue = [everyFieldSong(), Song(videoId: "b", title: "B", artist: "Artist")]

@@ -8,9 +8,11 @@ import XCTest
 @MainActor
 final class HomeScreenWidgetTests: XCTestCase {
     private func snapshot(playing: Bool = true, artist: String = "Daft Punk", hasPrevious: Bool = false, hasNext: Bool = true,
+                          canRestartCurrent: Bool = false, controlsLocked: Bool = false,
                           liked: Bool = false, shuffle: Bool = false) -> NowPlayingSnapshot {
         NowPlayingSnapshot(videoId: "v1", title: "Get Lucky", artist: artist, isPlaying: playing, isLiked: liked, shuffleEnabled: shuffle,
-                           repeatMode: "OFF", hasNext: hasNext, hasPrevious: hasPrevious, positionMs: 0, durationMs: 1_000, updatedAt: Date())
+                           repeatMode: "OFF", hasNext: hasNext, hasPrevious: hasPrevious, canRestartCurrent: canRestartCurrent,
+                           controlsLocked: controlsLocked, positionMs: 0, durationMs: 1_000, updatedAt: Date())
     }
 
     func testTheWidgetShowsTheCurrentSongAndTheToggleFollowsPlayWhenReady() {
@@ -34,6 +36,15 @@ final class HomeScreenWidgetTests: XCTestCase {
         XCTAssertEqual(face.opacity(.previous), WidgetFace.disabledOpacity, accuracy: 0.001)
         XCTAssertEqual(face.opacity(.next), WidgetFace.enabledOpacity)
         XCTAssertEqual(face.opacity(.togglePlayPause), WidgetFace.enabledOpacity)
+    }
+
+    func testPreviousIncludesRestartAndTheHostLockDisablesQueueTransport() {
+        let restart = WidgetFace(snapshot(hasPrevious: false, canRestartCurrent: true))
+        XCTAssertEqual(restart.opacity(.previous), WidgetFace.enabledOpacity, "past ten seconds, Previous restarts the current track")
+
+        let locked = WidgetFace(snapshot(hasPrevious: true, hasNext: true, canRestartCurrent: true, controlsLocked: true))
+        XCTAssertEqual(locked.opacity(.previous), WidgetFace.disabledOpacity)
+        XCTAssertEqual(locked.opacity(.next), WidgetFace.disabledOpacity)
     }
 
     func testBeforeAnythingHasPlayedEveryControlIsDimmedAndTheTitleSaysSo() {
@@ -116,15 +127,19 @@ final class HomeScreenWidgetTests: XCTestCase {
 
         WidgetTransport.perform(.togglePlayPause, player: harness.player, defaults: defaults, reloadWidgets: false)
         XCTAssertFalse(harness.player.playWhenReady, "a tap while playing pauses")
+        XCTAssertEqual(NowPlayingSnapshot.load(from: defaults)?.isPlaying, false, "the pause is published before the intent returns")
         await waitUntil("the widget says paused") { NowPlayingSnapshot.load(from: defaults)?.isPlaying == false }
 
         WidgetTransport.perform(.togglePlayPause, player: harness.player, defaults: defaults, reloadWidgets: false)
         XCTAssertTrue(harness.player.playWhenReady, "and a second tap plays")
+        XCTAssertEqual(NowPlayingSnapshot.load(from: defaults)?.isPlaying, true, "play is published before the intent returns")
         await waitUntil("the widget says playing") { NowPlayingSnapshot.load(from: defaults)?.isPlaying == true }
 
         WidgetTransport.perform(.next, player: harness.player, defaults: defaults, reloadWidgets: false)
+        XCTAssertEqual(NowPlayingSnapshot.load(from: defaults)?.videoId, songs[1].videoId, "next publishes the new queue item synchronously")
         await waitUntil("next") { harness.player.currentSong?.videoId == songs[1].videoId }
         WidgetTransport.perform(.previous, player: harness.player, defaults: defaults, reloadWidgets: false)
+        XCTAssertEqual(NowPlayingSnapshot.load(from: defaults)?.videoId, songs[0].videoId, "previous publishes the new queue item synchronously")
         await waitUntil("previous") { harness.player.currentSong?.videoId == songs[0].videoId }
 
         WidgetTransport.perform(.like, player: harness.player, defaults: defaults, reloadWidgets: false)

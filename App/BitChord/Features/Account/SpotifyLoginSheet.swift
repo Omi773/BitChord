@@ -57,14 +57,25 @@ enum SpotifyAccount {
 struct SpotifyLoginSheet: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    @State private var loginFailed = false
 
     var body: some View {
         NavigationStack {
-            SpotifyLoginWebView { token in
-                settings.spotifySpdcToken = token
-                dismiss()
+            VStack(spacing: 0) {
+                if loginFailed {
+                    Text(L10n.loginFailed)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .accessibilityIdentifier("spotify.loginError")
+                }
+                SpotifyLoginWebView(onConnected: { token in
+                    settings.spotifySpdcToken = token
+                    dismiss()
+                }, onFailure: { loginFailed = true })
+                    .ignoresSafeArea(edges: .bottom)
             }
-            .ignoresSafeArea(edges: .bottom)
             .navigationTitle(L10n.spotifySignIn)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -79,9 +90,10 @@ struct SpotifyLoginSheet: View {
 private struct SpotifyLoginWebView: UIViewRepresentable {
     static let loginURL = URL(string: "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")!
     let onConnected: (String) -> Void
+    let onFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onConnected: onConnected)
+        Coordinator(onConnected: onConnected, onFailure: onFailure)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -98,10 +110,12 @@ private struct SpotifyLoginWebView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         private let onConnected: (String) -> Void
+        private let onFailure: () -> Void
         private var delivered = false
 
-        init(onConnected: @escaping (String) -> Void) {
+        init(onConnected: @escaping (String) -> Void, onFailure: @escaping () -> Void) {
             self.onConnected = onConnected
+            self.onFailure = onFailure
         }
 
         func webView(
@@ -119,13 +133,27 @@ private struct SpotifyLoginWebView: UIViewRepresentable {
                   url.host?.lowercased() == "open.spotify.com" else { return }
             Task { @MainActor in
                 let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
-                guard !delivered, let token = SpotifyAccount.extractSpDcCookie(from: cookies) else { return }
+                guard !delivered else { return }
+                guard let token = SpotifyAccount.extractSpDcCookie(from: cookies) else {
+                    onFailure()
+                    return
+                }
                 delivered = true
                 // Hidden before handing over, so the web player it landed on doesn't flash up as
                 // the sheet closes (as on Android).
                 webView.isHidden = true
                 onConnected(token)
             }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            guard (error as? URLError)?.code != .cancelled, !delivered else { return }
+            onFailure()
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard (error as? URLError)?.code != .cancelled, !delivered else { return }
+            onFailure()
         }
     }
 }

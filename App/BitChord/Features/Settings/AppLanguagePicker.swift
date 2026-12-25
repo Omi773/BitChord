@@ -86,7 +86,7 @@ struct AppLanguagePicker: View {
                                     .foregroundStyle(.primary)
                                 Spacer()
                                 if language == selected {
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: AppSymbol.check)
                                         .fontWeight(.semibold)
                                         .foregroundStyle(Color.accentColor)
                                         .accessibilityHidden(true)

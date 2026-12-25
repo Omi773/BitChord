@@ -32,6 +32,12 @@ final class NowPlayingScreenTests: XCTestCase {
         XCTAssertEqual(panes.pane, .main)
     }
 
+    func testPaneCollapseUsesAShortEaseWhenMotionIsReduced() {
+        XCTAssertEqual(NowPlayingMotion.duration(reduceMotion: false), NowPlayingMotion.collapseDuration)
+        XCTAssertLessThan(NowPlayingMotion.duration(reduceMotion: true), NowPlayingMotion.duration(reduceMotion: false))
+        XCTAssertEqual(NowPlayingMotion.duration(reduceMotion: true), 0.14)
+    }
+
     func testThePlayerReopensOnTheSurfaceItWasLeftOn() {
         let settings = makeTestSettings()
         let model = NowPlayingModel(restoring: .queue)

@@ -156,7 +156,7 @@ struct ListenTogetherPage: View {
             setEditingServer(true)
         } label: {
             HStack(spacing: 14) {
-                PartyRowIcon(symbol: "server.rack")
+                PartyRowIcon(symbol: AppSymbol.sources)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L10n.listenTogetherCustomServer)
                         .foregroundStyle(.primary)
@@ -284,7 +284,7 @@ private struct InAPartySections: View {
                 .accessibilityLabel(L10n.listenTogetherCode)
                 .accessibilityValue((state.code ?? "").map(String.init).joined(separator: " "))
                 .accessibilityIdentifier("party.code")
-            PartyRow(symbol: "doc.on.doc", title: L10n.copyCode, action: onCopy)
+            PartyRow(symbol: AppSymbol.copy, title: L10n.copyCode, action: onCopy)
             PartyRow(symbol: AppSymbol.share, title: L10n.share) { model.openInvite() }
                 .accessibilityIdentifier("party.share")
         } header: {
@@ -311,7 +311,7 @@ private struct InAPartySections: View {
                 .accessibilityIdentifier("party.size")
                 Toggle(isOn: Binding(get: { state.hostOnlyControl }, set: model.setHostOnlyControl)) {
                     HStack(spacing: 14) {
-                        PartyRowIcon(symbol: "lock.fill")
+                        PartyRowIcon(symbol: AppSymbol.lock)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L10n.listenTogetherHostOnly)
                             Text(L10n.listenTogetherHostOnlySubtitle)
@@ -517,9 +517,9 @@ private struct ServerConnectionLine: View {
         case .customOnline(let ms):
             line("checkmark.icloud", L10n.listenTogetherStatusCustomOnline(Int(ms)), .accentColor)
         case .customFallback(let ms):
-            line("icloud.slash", L10n.listenTogetherStatusCustomFallback(Int(ms)), .red)
+            line(AppSymbol.cloudOffline, L10n.listenTogetherStatusCustomFallback(Int(ms)), .red)
         case .offline:
-            line("icloud.slash", L10n.listenTogetherStatusAllOffline, .red)
+            line(AppSymbol.cloudOffline, L10n.listenTogetherStatusAllOffline, .red)
         case .defaultOnline:
             EmptyView()
         }
@@ -549,7 +549,7 @@ struct ServerPing: View {
             switch connection {
             case .customFallback(let ms):
                 HStack(spacing: 4) {
-                    Image(systemName: "icloud.slash")
+                    Image(systemName: AppSymbol.cloudOffline)
                     Text(L10n.listenTogetherPing(Int(ms)))
                 }
                 .foregroundStyle(.red)

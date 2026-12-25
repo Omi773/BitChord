@@ -70,6 +70,17 @@ final class ReplayAggregationTests: XCTestCase {
         XCTAssertEqual(stats.summary(for: .allTime, today: today).label, "All time")
     }
 
+    func testDailyTotalsReadOnlyTheSelectedLocalMonth() throws {
+        let (stats, _) = try makeStats()
+        stats.record(replaySong("first"), playedMs: 90_000, countsAsPlay: false, at: replayUTCDate(2026, 8, 3, 10))
+        stats.record(replaySong("second"), playedMs: 30_000, countsAsPlay: false, at: replayUTCDate(2026, 8, 3, 12))
+        stats.record(replaySong("third"), playedMs: 60_000, countsAsPlay: false, at: replayUTCDate(2026, 8, 14, 10))
+        stats.record(replaySong("other-month"), playedMs: 1_000, countsAsPlay: false, at: replayUTCDate(2026, 7, 3, 10))
+
+        XCTAssertEqual(stats.dailyTotals(for: ReplayMonth(year: 2026, month: 8)), [3: 120_000, 14: 60_000])
+        XCTAssertEqual(stats.dailyTotals(for: ReplayMonth(year: 2026, month: 9)), [:])
+    }
+
     func testLeadArtistNotWholeCredit() throws {
         let (stats, _) = try makeStats()
         let at = replayUTCDate(2026, 8, 14, 17)

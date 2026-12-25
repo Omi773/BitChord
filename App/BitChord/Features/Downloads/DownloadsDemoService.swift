@@ -73,9 +73,13 @@ final class DownloadsDemoService: DownloadsService {
         return DownloadDeletion(deletedFiles: before - saved.count, freedBytes: Int64(before - saved.count) * 7_400_000)
     }
 
-    func importFiles(at urls: [URL]) async -> LocalImportResult {
+    func importFiles(
+        at urls: [URL],
+        onProgress: @escaping @MainActor @Sendable (LocalImportProgress) -> Void
+    ) async -> LocalImportResult {
         let scratch = FileManager.default.temporaryDirectory.appending(path: "downloads-demo", directoryHint: .isDirectory)
-        return await LocalMusicImporter(library: DownloadLibrary(store: DownloadStore(root: scratch))).importItems(at: urls)
+        return await LocalMusicImporter(library: DownloadLibrary(store: DownloadStore(root: scratch)))
+            .importItems(at: urls, onProgress: onProgress)
     }
     func cancelDownload(_ videoId: String) { session.forget(videoId) }
     func retryDownload(_ videoId: String) {
@@ -88,22 +92,30 @@ final class DownloadsDemoService: DownloadsService {
 
     func uploadToWebDAV(
         _ songs: [Song],
+        onProgress: @escaping WebDavUploadProgressHandler,
         onConflict: @escaping @Sendable (WebDavUploads.ConflictRequest) async -> WebDavUploads.Resolution
     ) async -> WebDavUploads.Summary {
         guard let first = songs.first else { return WebDavUploads.Summary(uploaded: 0, skipped: 0, failed: 0) }
         let item = WebDavUploads.UploadItem(id: first.videoId, fileURL: URL(fileURLWithPath: "/tmp/demo.m4a"),
                                             title: first.title, artist: first.artist)
+        var states = Dictionary(uniqueKeysWithValues: songs.map { ($0.videoId, WebDavUploads.TrackState.queued) })
+        onProgress(states)
+        states[first.videoId] = .running(0.5)
+        onProgress(states)
         let answer = await onConflict(WebDavUploads.ConflictRequest(item: item, fileName: "\(first.artist) - \(first.title).m4a",
                                                                    remaining: songs.count - 1))
         let skipped = answer.choice == .skip ? 1 : 0
+        states[first.videoId] = skipped > 0 ? .skipped : .done
+        for song in songs.dropFirst() { states[song.videoId] = .done }
+        onProgress(states)
         return WebDavUploads.Summary(uploaded: songs.count - skipped, skipped: skipped, failed: 0)
     }
 
     func networkSettingsKey(_ kind: NetworkLibraryKind) -> String { kind.rawValue }
 
-    func listNetworkLibrary(_ kind: NetworkLibraryKind) async -> LoadState<[Song]> {
+    func listNetworkLibrary(_ kind: NetworkLibraryKind) async throws -> LoadState<[Song]> {
         guard let model = AppModel.current else { return .error(L10n.webdavEmpty) }
-        return await LiveDownloadsService(model: model).listNetworkLibrary(kind)
+        return try await LiveDownloadsService(model: model).listNetworkLibrary(kind)
     }
 
     func remoteArtwork(for song: Song) async -> URL? {

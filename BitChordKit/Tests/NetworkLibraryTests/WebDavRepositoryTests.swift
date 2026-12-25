@@ -58,7 +58,7 @@ final class WebDavRepositoryTests: XCTestCase {
             file(href: "Music/cover.jpg", mime: "image/jpeg")
         )
         let (repository, stubHolder) = repository { _ in root }
-        let songs = await repository.getSongs()
+        let songs = try await repository.getSongs()
         XCTAssertEqual(songs.count, 1)
         XCTAssertGreaterThan(stubHolder.requests.count, 0)
         let song = try XCTUnwrap(songs.first)
@@ -67,6 +67,37 @@ final class WebDavRepositoryTests: XCTestCase {
         XCTAssertEqual(song.albumName, "Music")
         XCTAssertEqual(song.thumbnailUrl, "https://cloud.example.com/Music/cover.jpg")
         XCTAssertEqual(song.playbackSource, "WebDAV")
+    }
+
+    func testListingFailurePropagatesInsteadOfReturningAnEmptyLibrary() async {
+        let stub = URLProtocolStub()
+        stub.register(host: "cloud.example.com", method: "PROPFIND") { _ in .status(500) }
+        let repository = WebDavRepository(
+            credentials: WebDavCredentials(url: "https://cloud.example.com/Music"),
+            client: WebDavClient(session: stub.makeSession())
+        )
+        do {
+            _ = try await repository.getSongs()
+            XCTFail("a failed listing must not be reported as an empty library")
+        } catch let error as WebDavError {
+            XCTAssertEqual(error.localizedDescription, "Listing failed with 500")
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testCancellationPropagatesWithoutStartingAListing() async {
+        let (repository, stub) = repository { _ in "" }
+        let load = Task { try await repository.getSongs() }
+        load.cancel()
+        do {
+            _ = try await load.value
+            XCTFail("a cancelled listing must not be reported as an empty library")
+        } catch is CancellationError {
+            XCTAssertTrue(stub.requests.isEmpty)
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
     }
 
     func testArtworkForPrefersConventionalCovers() {
@@ -112,14 +143,14 @@ final class WebDavRepositoryTests: XCTestCase {
         XCTAssertNil(WebDavRepository.parentFolderName("https://cloud.example.com/song.mp3"))
     }
 
-    func testUnconfiguredYieldsNoSongs() async {
+    func testUnconfiguredYieldsNoSongs() async throws {
         let stub = URLProtocolStub()
         let repository = WebDavRepository(
             credentials: WebDavCredentials(url: ""),
             client: WebDavClient(session: stub.makeSession())
         )
         XCTAssertFalse(repository.isConfigured)
-        let songs = await repository.getSongs()
+        let songs = try await repository.getSongs()
         XCTAssertEqual(songs, [])
         XCTAssertEqual(stub.requests.count, 0)
     }

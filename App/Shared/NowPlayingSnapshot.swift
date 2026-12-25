@@ -9,7 +9,7 @@ import Foundation
 /// network for a cover.
 struct NowPlayingSnapshot: Codable, Hashable {
     /// Bumped when the shape changes incompatibly; a reader ignores a snapshot it doesn't know.
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     var version: Int = NowPlayingSnapshot.currentVersion
     var videoId: String
@@ -27,6 +27,10 @@ struct NowPlayingSnapshot: Codable, Hashable {
     var repeatMode: String
     var hasNext: Bool
     var hasPrevious: Bool
+    /// Previous restarts the current track once the playhead passes the ten-second boundary.
+    var canRestartCurrent: Bool = false
+    /// A Listen Together host can lock transport and queue selection for listeners.
+    var controlsLocked: Bool = false
     var positionMs: Int64
     var durationMs: Int64
     /// When ``positionMs`` was sampled, so a widget can extrapolate a progress bar while playing.

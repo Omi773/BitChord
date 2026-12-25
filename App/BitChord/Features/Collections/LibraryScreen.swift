@@ -1,6 +1,7 @@
 import BitChordCore
 import Downloads
 import InnerTube
+import PlaybackQueue
 import Replay
 import SwiftUI
 
@@ -18,7 +19,12 @@ import SwiftUI
 struct LibraryScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
+    @Environment(PlayerController.self) private var player
+    @State private var favoriteLyrics = FavoriteLyricLinesStore.shared
+    @State private var pendingFavorite: FavoriteLyricLine?
     @State private var importingSpotify = false
+    @State private var libraryFilter: LibraryFilter = .all
+    @State private var query = ""
 
     private var store: CollectionsStore { CollectionsStore.shared(for: model) }
 
@@ -36,20 +42,72 @@ struct LibraryScreen: View {
                 if let spotify = LibraryShelves.spotifyLink(settings: settings) {
                     LibraryLinkRow(item: spotify, logo: "SpotifyLogo") { open(spotify) }
                 }
+                LibraryFilterChips(selection: $libraryFilter)
+                Button { model.router.open(.listeningInsights) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        Text(L10n.listeningInsights).font(.headline)
+                        Spacer()
+                        Image(systemName: AppSymbol.chevronRight).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, CollectionsMetrics.gutter)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("library.listeningInsights")
+                Button { model.router.open(.savedQueues) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "music.note.list")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        Text(L10n.savedQueues).font(.headline)
+                        Spacer()
+                        Image(systemName: AppSymbol.chevronRight).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, CollectionsMetrics.gutter)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("library.savedQueues")
+                if !favoriteLyrics.lines.isEmpty {
+                    FavoriteLyricsSection(lines: favoriteLyrics.lines, onOpen: openFavorite, onRemove: favoriteLyrics.remove)
+                }
                 let onDevice = LibraryShelves.onDevice(settings: settings, downloadedPlaylists: store.service.downloadedPlaylists,
                                                        devicePlaylists: store.devicePlaylists.playlists)
-                LibraryGridShelf(shelf: onDevice, onOpen: open) {
-                    showAll(onDevice)
+                let downloadedIDs = Set(store.service.downloadedPlaylists.map { LocalBrowseID.playlistPrefix + $0.id })
+                if libraryFilter == .all {
+                    let visible = LibraryShelfFilter.apply([onDevice], filter: .all, query: query)
+                    ForEach(visible, id: \.title) { shelf in
+                        LibraryGridShelf(shelf: shelf, onOpen: open) { showAll(shelf) }
+                    }
+                } else if libraryFilter == .downloaded {
+                    let visible = LibraryShelfFilter.apply([onDevice], filter: .downloaded, query: query,
+                                                           downloadedBrowseIDs: downloadedIDs)
+                    if let shelf = visible.first {
+                        LibraryGridShelf(shelf: shelf, onOpen: open) { showAll(shelf) }
+                    } else {
+                        MessageState(message: L10n.tr("library_filter_empty"))
+                    }
                 }
                 if !store.service.isSignedIn {
-                    // As LibraryScreen.kt, the Playlists shelf still leads. Unlike Android it holds
-                    // the playlists an import saved on this device: the On device row's five fixed
-                    // tiles leave them no room. Its Show all lists them alone.
-                    playlistShelf(HomeShelf(title: YTMusicRepository.playlistsShelfTitle,
-                                            items: LibraryShelves.cards(store.devicePlaylists.playlists)),
-                                  pinned: [])
-                    MessageState(message: L10n.librarySignInDescription, actionLabel: L10n.signIn) {
-                        model.router.present(.googleSignIn)
+                    let playlists = HomeShelf(title: YTMusicRepository.playlistsShelfTitle,
+                                              items: LibraryShelves.cards(store.devicePlaylists.playlists))
+                    let visible = LibraryShelfFilter.apply([playlists], filter: libraryFilter, query: query)
+                    if libraryFilter == .all || libraryFilter == .playlists {
+                        ForEach(visible, id: \.title) { shelf in playlistShelf(shelf, pinned: []) }
+                    }
+                    if libraryFilter == .all && query.isEmpty {
+                        MessageState(message: L10n.librarySignInDescription, actionLabel: L10n.signIn) {
+                            model.router.present(.googleSignIn)
+                        }
+                    } else if visible.isEmpty && libraryFilter != .downloaded {
+                        MessageState(message: L10n.tr("library_filter_empty"))
                     }
                 } else {
                     switch store.library {
@@ -60,7 +118,7 @@ struct LibraryScreen: View {
                             Task { await store.loadLibrary() }
                         }
                     case .success(let page):
-                        accountShelves(page)
+                        accountShelves(page, downloadedIDs: downloadedIDs)
                     }
                 }
             }
@@ -68,6 +126,7 @@ struct LibraryScreen: View {
         .collectionsListBottomInset()
         .navigationTitle(L10n.library)
         .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $query, prompt: L10n.searchThisList)
         .refreshable {
             async let replay: Void = store.loadReplay()
             if store.service.isSignedIn { await store.refreshLibrary() }
@@ -78,6 +137,11 @@ struct LibraryScreen: View {
             await store.libraryShown()
         }
         .task { await store.loadReplay() }
+        .onChange(of: player.currentSong?.videoId) { _, videoId in
+            guard let pendingFavorite, videoId == pendingFavorite.song.videoId else { return }
+            if let timeMs = pendingFavorite.timeMs { player.seek(to: Double(timeMs) / 1_000) }
+            self.pendingFavorite = nil
+        }
         .sheet(isPresented: $importingSpotify) {
             SpotifyImportSheet().inAppLayoutDirection()
         }
@@ -86,21 +150,28 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder
-    private func accountShelves(_ page: LibraryPage) -> some View {
+    private func accountShelves(_ page: LibraryPage, downloadedIDs: Set<String>) -> some View {
         let pinned = settings.pinnedPlaylists
         let playlistsTitle = YTMusicRepository.playlistsShelfTitle
-        // A fresh account has no Playlists shelf at all — and is the one most in need of the tile
-        // that makes one, so the row is drawn either way.
-        if !page.shelves.contains(where: { $0.title == playlistsTitle }) {
-            let empty = HomeShelf(title: playlistsTitle, items: [])
-            playlistShelf(empty, pinned: pinned)
+        let shelves = page.shelves.map { shelf in
+            shelf.title == playlistsTitle ? shelf.pinnedFirst(pinned) : shelf
         }
-        ForEach(Array(page.shelves.enumerated()), id: \.element.title) { _, shelf in
+        let visible = LibraryShelfFilter.apply(shelves, filter: libraryFilter, query: query,
+                                               downloadedBrowseIDs: downloadedIDs)
+        if (libraryFilter == .all || libraryFilter == .playlists) && query.isEmpty
+            && !visible.contains(where: { $0.title == playlistsTitle }) {
+            playlistShelf(HomeShelf(title: playlistsTitle, items: []), pinned: pinned)
+        }
+        ForEach(visible, id: \.title) { shelf in
             if shelf.title == playlistsTitle {
-                playlistShelf(shelf.pinnedFirst(pinned), pinned: pinned)
+                playlistShelf(shelf, pinned: pinned)
             } else {
                 LibraryGridShelf(shelf: shelf, onOpen: open) { showAll(shelf) }
             }
+        }
+        if visible.isEmpty && libraryFilter != .downloaded
+            && !(query.isEmpty && (libraryFilter == .all || libraryFilter == .playlists)) {
+            MessageState(message: L10n.tr("library_filter_empty"))
         }
     }
 
@@ -124,6 +195,15 @@ struct LibraryScreen: View {
         }, onShowAll: { showAll(shelf) })
     }
 
+    private func openFavorite(_ favorite: FavoriteLyricLine) {
+        if player.currentSong?.videoId == favorite.song.videoId {
+            if let timeMs = favorite.timeMs { player.seek(to: Double(timeMs) / 1_000) }
+            return
+        }
+        pendingFavorite = favorite
+        player.playSong(favorite.song, source: QueueSource(title: L10n.favoriteLyrics, type: .history))
+    }
+
     private func open(_ item: ShelfItem) {
         guard let browse = item.asBrowseItem() else { return }
         model.router.open(AppRoute.browse(browse.browseId, seed: browse))
@@ -131,6 +211,85 @@ struct LibraryScreen: View {
 
     private func showAll(_ shelf: HomeShelf) {
         model.router.open(.libraryShowAll(browseId: LibraryShelves.key(for: shelf), title: localizedLibraryShelfTitle(shelf.title)))
+    }
+}
+
+private struct FavoriteLyricsSection: View {
+    let lines: [FavoriteLyricLine]
+    let onOpen: (FavoriteLyricLine) -> Void
+    let onRemove: (FavoriteLyricLine) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CollectionsSectionHeader(title: L10n.favoriteLyrics)
+            ForEach(lines) { favorite in
+                HStack(spacing: 12) {
+                    Button { onOpen(favorite) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(favorite.text).font(.body.weight(.semibold)).foregroundStyle(Color(.label))
+                                .multilineTextAlignment(.leading).lineLimit(3)
+                            HStack(spacing: 6) {
+                                Text(favorite.song.title)
+                                Text("·")
+                                Text(favorite.song.artist)
+                                if let timeMs = favorite.timeMs {
+                                    Text("·")
+                                    Text(String(format: "%d:%02d", timeMs / 60_000, (timeMs / 1_000) % 60))
+                                }
+                            }
+                            .font(.caption).foregroundStyle(Color(.secondaryLabel)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("library.favoriteLyric")
+                    Button { onRemove(favorite) } label: {
+                        Image(systemName: "bookmark.slash")
+                            .foregroundStyle(Color(.secondaryLabel))
+                            .frame(width: 40, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(L10n.removeFavoriteLyric)
+                }
+                .padding(.horizontal, CollectionsMetrics.gutter)
+                .padding(.vertical, 8)
+            }
+        }
+        .padding(.bottom, 20)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.favoriteLyrics")
+    }
+}
+
+/// Compact category chips for filtering the Library without changing its shelf order.
+private struct LibraryFilterChips: View {
+    @Binding var selection: LibraryFilter
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(LibraryFilter.allCases) { filter in
+                    Button {
+                        selection = filter
+                    } label: {
+                        Text(filter.title)
+                            .font(CollectionsType.label)
+                            .foregroundStyle(selection == filter ? Color(.systemBackground) : Color.primary)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(selection == filter ? Color.accentColor : Color(.secondarySystemFill), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == filter ? .isSelected : [])
+                    .accessibilityIdentifier("library.filter.\(filter.rawValue)")
+                }
+            }
+            .padding(.horizontal, CollectionsMetrics.gutter)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.filters")
     }
 }
 

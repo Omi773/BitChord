@@ -343,7 +343,7 @@ final class SpotifyCanvasTests: XCTestCase {
         cookie.value = "second"
         let second = await tokens.accessToken()
         let firstToken = await first
-        XCTAssertEqual(firstToken, "first")
+        XCTAssertNil(firstToken, "a token harvested for a cookie that is no longer active is discarded")
         XCTAssertEqual(second, "second", "a new cookie never joins the old cookie's harvest")
         let later = await tokens.accessToken()
         XCTAssertEqual(later, "second")

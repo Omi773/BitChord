@@ -51,6 +51,17 @@ public struct AddonManifest: Decodable, Hashable, Sendable {
     public var displayName: String { name.nonBlank ?? id }
 }
 
+/// The latest manifest snapshot and the reachability result shown for a configured add-on.
+public struct AddonHealthDetails: Hashable, Sendable {
+    public let manifest: AddonManifest?
+    public let health: SourceHealth
+
+    public init(manifest: AddonManifest?, health: SourceHealth) {
+        self.manifest = manifest
+        self.health = health
+    }
+}
+
 /// One declared setting, reduced to what the app uses: its default (sent) and its options (what a
 /// `quality` request is matched against).
 struct AddonSetting: Decodable, Hashable, Sendable {
@@ -91,6 +102,12 @@ struct AddonTrack: Decodable, Hashable, Sendable {
     var albumArtworkURL: String?
     /// `mp3`, `flac`, `aac`, `m4a` — what the row is, when the addon says.
     var format: String
+    /// Optional file details some addons publish on search rows instead of the stream response.
+    var codec: String?
+    var mimeType: String?
+    var sampleRate: Double?
+    var bitDepth: Double?
+    var bitrate: Double?
     /// Not in the spec, but several addons send it and it says the same thing.
     var audioQuality: String
     /// `STEREO`, `DOLBY_ATMOS`, `SONY_360RA`: for at least one backend the only thing that tells an
@@ -111,6 +128,11 @@ struct AddonTrack: Decodable, Hashable, Sendable {
         artworkURL = c.lenientString("artworkURL")
         albumArtworkURL = c.lenientString("albumArtworkURL")
         format = c.lenientString("format") ?? ""
+        codec = c.lenientString("codec")
+        mimeType = c.lenientString("mimeType")
+        sampleRate = c.lenientDouble("sampleRate")
+        bitDepth = c.lenientDouble("bitDepth")
+        bitrate = c.lenientDouble("bitrate")
         audioQuality = c.lenientString("audioQuality") ?? ""
         audioMode = c.lenientString("audioMode")
         audioModes = c.lenientStrings("audioModes")
@@ -214,6 +236,31 @@ struct AddonStream: Decodable, Hashable, Sendable {
         audioMode = c.lenientString("audioMode")
         audioModes = c.lenientStrings("audioModes")
         error = c.lenientString("error")
+    }
+
+    /// Search endpoints often carry the quality metadata while `/stream` returns only a signed
+    /// URL. Keep explicit stream fields authoritative, and fill just the omissions from that row.
+    func inheritingMetadata(from track: AddonTrack?) -> AddonStream {
+        guard let track else { return self }
+        var enriched = self
+        if enriched.codec?.nonBlank == nil { enriched.codec = track.codec?.nonBlank }
+        if enriched.fileCodec?.nonBlank == nil {
+            let rowCodec = track.format.lowercased()
+            if ["flac", "alac", "wav", "aiff", "mp3", "aac", "he-aac", "m4a", "mp4"].contains(rowCodec) {
+                enriched.fileCodec = rowCodec
+            }
+        }
+        if enriched.mimeType?.nonBlank == nil { enriched.mimeType = track.mimeType?.nonBlank }
+        if enriched.sampleRate == nil { enriched.sampleRate = track.sampleRate }
+        if enriched.bitDepth == nil { enriched.bitDepth = track.bitDepth }
+        if enriched.bitrate == nil { enriched.bitrate = track.bitrate }
+        if enriched.quality.nonBlank == nil {
+            enriched.quality = [track.audioQuality.nonBlank, track.format.nonBlank].compactMap { $0 }.joined(separator: " ")
+        }
+        if enriched.audioQuality.nonBlank == nil { enriched.audioQuality = track.audioQuality }
+        if enriched.audioMode == nil { enriched.audioMode = track.audioMode }
+        if enriched.audioModes.isEmpty { enriched.audioModes = track.audioModes }
+        return enriched
     }
 
     /// Whichever codec field the addon filled in, lowercased.

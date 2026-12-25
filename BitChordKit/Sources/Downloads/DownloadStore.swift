@@ -207,13 +207,16 @@ public struct DownloadStore: Sendable {
         /// Renames the part file into place and returns the finished file's URL.
         public func commit() throws -> URL {
             let fileManager = FileManager.default
-            if fileManager.fileExists(atPath: targetURL.path(percentEncoded: false)) {
-                try fileManager.removeItem(at: targetURL)
-            }
             do {
-                try fileManager.moveItem(at: partURL, to: targetURL)
+                if fileManager.fileExists(atPath: targetURL.path(percentEncoded: false)) {
+                    // Replace in one filesystem operation. Removing the old target first meant a
+                    // failed move could destroy the last good copy of a downloaded track.
+                    _ = try fileManager.replaceItemAt(targetURL, withItemAt: partURL)
+                } else {
+                    try fileManager.moveItem(at: partURL, to: targetURL)
+                }
             } catch {
-                throw DownloadError("Could not finish writing \(name)")
+                throw DownloadError("Could not finish writing \(name): \(error.localizedDescription)")
             }
             return targetURL
         }

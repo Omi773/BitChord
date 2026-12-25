@@ -57,13 +57,13 @@ struct PartyFace: View {
         ZStack {
             Circle().fill(background)
             if let url {
-                ArtworkImage(url: URL(string: url), cornerRadius: size / 2, placeholderSymbol: "person.fill")
+                ArtworkImage(url: URL(string: url), cornerRadius: size / 2, placeholderSymbol: AppSymbol.person)
             } else if let name, !name.isEmpty {
                 Text(PartyText.initial(name))
                     .font(.system(size: size * 0.4, weight: .semibold))
                     .foregroundStyle(.secondary)
             } else {
-                Image(systemName: "person.fill")
+                Image(systemName: AppSymbol.person)
                     .font(.system(size: size * symbolScale))
                     .foregroundStyle(.secondary)
             }
@@ -219,11 +219,11 @@ struct PartySizeStepper: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            stepButton("minus", enabled: canDecrease) { onChange(value - 1) }
+            stepButton(AppSymbol.minus, enabled: canDecrease) { onChange(value - 1) }
             Text("\(value)")
                 .font(.headline.monospacedDigit())
                 .frame(minWidth: 32)
-            stepButton("plus", enabled: canIncrease) { onChange(value + 1) }
+            stepButton(AppSymbol.plus, enabled: canIncrease) { onChange(value + 1) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.listenTogetherPartySize)
@@ -446,7 +446,7 @@ struct JoinConfirmSheet: View {
             // Only when the server told us: a server with no preview endpoint answers with a code
             // and nothing else, and "0 of 5 listening" would be inventing a fact.
             if preview.memberCount > 0 {
-                Label(L10n.listenTogetherListening(preview.memberCount, preview.maxMembers), systemImage: "person.fill")
+                Label(L10n.listenTogetherListening(preview.memberCount, preview.maxMembers), systemImage: AppSymbol.person)
                     .font(.subheadline)
                     .foregroundStyle(Color.accentColor)
                     .padding(.top, 8)

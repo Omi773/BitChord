@@ -136,7 +136,7 @@ struct AccountScreen: View {
                              }),
                              onTap: { present(.listenBrainzToken) })
             if lbConnected {
-                SettingsToggleRow(symbol: "waveform", title: L10n.scrobblePrimaryArtistOnly,
+                SettingsToggleRow(symbol: AppSymbol.waveform, title: L10n.scrobblePrimaryArtistOnly,
                                   subtitle: L10n.scrobblePrimaryArtistOnlySubtitle,
                                   isOn: $settings.listenBrainzPrimaryArtistOnly)
             }
@@ -152,30 +152,30 @@ struct AccountScreen: View {
                                  if AccountScrobbling.tapLastfmRow(settings: settings) { present(.lastfmLogin) }
                              })
             if lastfmActive {
-                SettingsToggleRow(symbol: "waveform", title: L10n.scrobbleTracks,
+                SettingsToggleRow(symbol: AppSymbol.waveform, title: L10n.scrobbleTracks,
                                   subtitle: L10n.scrobbleTracksSubtitle, isOn: $settings.lastfmScrobbleEnabled)
-                SettingsToggleRow(symbol: "waveform", title: L10n.scrobblePrimaryArtistOnly,
+                SettingsToggleRow(symbol: AppSymbol.waveform, title: L10n.scrobblePrimaryArtistOnly,
                                   subtitle: L10n.scrobblePrimaryArtistOnlySubtitle, isOn: $settings.lastfmPrimaryArtistOnly)
-                SettingsToggleRow(symbol: "waveform", title: L10n.nowPlaying,
+                SettingsToggleRow(symbol: AppSymbol.waveform, title: L10n.nowPlaying,
                                   subtitle: L10n.lastfmNowPlayingSubtitle, isOn: $settings.lastfmNowPlaying)
             }
         }
 
         if lastfmActive {
             SettingsGroup(header: L10n.scrobbleTiming) {
-                SettingsSliderRow(symbol: "slider.horizontal.3", title: L10n.minSongDuration,
+                SettingsSliderRow(symbol: AppSymbol.tune, title: L10n.minSongDuration,
                                   subtitle: L10n.minSongDurationSubtitle,
                                   value: AccountScrobbling.secondsLabel(settings.scrobbleMinDuration),
                                   sliderValue: Binding(get: { Double(settings.scrobbleMinDuration) },
                                                        set: { settings.scrobbleMinDuration = Int($0.rounded()) }),
                                   range: AccountScrobbling.minDurationRange, step: AccountScrobbling.minDurationStep)
-                SettingsSliderRow(symbol: "slider.horizontal.3", title: L10n.scrobbleDelay,
+                SettingsSliderRow(symbol: AppSymbol.tune, title: L10n.scrobbleDelay,
                                   subtitle: L10n.scrobbleDelaySubtitle,
                                   value: AccountScrobbling.percentLabel(settings.scrobbleDelayPercent),
                                   sliderValue: Binding(get: { Double(settings.scrobbleDelayPercent) },
                                                        set: { settings.scrobbleDelayPercent = Float($0) }),
                                   range: AccountScrobbling.delayPercentRange, step: AccountScrobbling.delayPercentStep)
-                SettingsSliderRow(symbol: "slider.horizontal.3", title: L10n.maxDelay,
+                SettingsSliderRow(symbol: AppSymbol.tune, title: L10n.maxDelay,
                                   subtitle: L10n.maxDelaySubtitle,
                                   value: AccountScrobbling.secondsLabel(settings.scrobbleDelaySeconds),
                                   sliderValue: Binding(get: { Double(settings.scrobbleDelaySeconds) },
@@ -254,7 +254,7 @@ struct AccountCard: View {
 struct AccountAvatar: View {
     let url: String?
     let size: CGFloat
-    var placeholderSymbol = "person.fill"
+    var placeholderSymbol = AppSymbol.person
 
     var body: some View {
         Group {

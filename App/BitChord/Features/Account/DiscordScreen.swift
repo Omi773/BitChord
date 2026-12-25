@@ -65,12 +65,12 @@ struct DiscordScreen: View {
                                   enabled: connected,
                                   isOn: Binding(get: { settings.discordRpcEnabled && connected },
                                                 set: { settings.discordRpcEnabled = $0 }))
-                SettingsToggleRow(symbol: "tag", title: L10n.leadWithSong, subtitle: L10n.leadWithSongSubtitle,
+                SettingsToggleRow(symbol: AppSymbol.tag, title: L10n.leadWithSong, subtitle: L10n.leadWithSongSubtitle,
                                   enabled: optionsEnabled, isOn: $settings.discordUseDetails)
-                SettingsToggleRow(symbol: "waveform", title: L10n.discordShowAudioQuality,
+                SettingsToggleRow(symbol: AppSymbol.waveform, title: L10n.discordShowAudioQuality,
                                   subtitle: L10n.discordShowAudioQualitySubtitle,
                                   enabled: optionsEnabled, isOn: $settings.discordShowAudioQuality)
-                SettingsToggleRow(symbol: "slider.horizontal.3", title: L10n.customizeCard,
+                SettingsToggleRow(symbol: AppSymbol.tune, title: L10n.customizeCard,
                                   subtitle: L10n.customizeCardSubtitle,
                                   enabled: optionsEnabled, isOn: $settings.discordAdvancedMode)
             }
@@ -79,18 +79,18 @@ struct DiscordScreen: View {
                 SettingsGroup(header: L10n.presence) {
                     SettingsRow(symbol: "record.circle", title: L10n.status,
                                 value: DiscordPresenceStatus(stored: settings.discordStatus).label) { present(.discordStatus) }
-                    SettingsRow(symbol: "slider.horizontal.3", title: L10n.activity,
+                    SettingsRow(symbol: AppSymbol.tune, title: L10n.activity,
                                 value: DiscordActivityKind(stored: settings.discordActivityType).label) { present(.discordActivityType) }
-                    SettingsRow(symbol: "tag", title: L10n.name,
+                    SettingsRow(symbol: AppSymbol.tag, title: L10n.name,
                                 subtitle: settings.discordActivityName.isEmpty ? DiscordCard.appName : settings.discordActivityName) {
                         present(.discordActivityName)
                     }
                 }
                 SettingsGroup(header: L10n.buttons, footer: L10n.discordButtonsFooter) {
-                    AccountSwitchRow(symbol: "button.horizontal", title: L10n.firstButton,
+                    AccountSwitchRow(symbol: AppSymbol.presenceButton, title: L10n.firstButton,
                                      subtitle: settings.discordButton1Text.isEmpty ? DiscordPresenceClient.defaultButton1 : settings.discordButton1Text,
                                      isOn: $settings.discordButton1Visible) { present(.discordButton1) }
-                    AccountSwitchRow(symbol: "button.horizontal", title: L10n.secondButton,
+                    AccountSwitchRow(symbol: AppSymbol.presenceButton, title: L10n.secondButton,
                                      subtitle: settings.discordButton2Text.isEmpty ? DiscordPresenceClient.defaultButton2 : settings.discordButton2Text,
                                      isOn: $settings.discordButton2Visible) { present(.discordButton2) }
                 }

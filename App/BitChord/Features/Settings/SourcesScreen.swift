@@ -96,7 +96,7 @@ struct SourcesList: View {
 
             SettingsGroup(header: L10n.sourceMatching, footer: L10n.upgradeLengthSlackFooter) {
                 SettingsSliderRow(
-                    symbol: "slider.horizontal.3",
+                    symbol: AppSymbol.tune,
                     title: L10n.upgradeLengthSlack,
                     subtitle: L10n.upgradeLengthSlackSubtitle,
                     value: L10n.secondsShort(settings.upgradeLengthSlackSeconds),
@@ -123,7 +123,10 @@ struct SourcesList: View {
                 get: { config.enabled },
                 set: { on in if model.setEnabled(config, on) { confirmJioSaavn = true } }
             ) : nil,
-            onEdit: SourcesModel.isEditable(config) ? { editing = config } : nil
+            onEdit: SourcesModel.isEditable(config) ? { editing = config } : nil,
+            addonDetails: config.kind == .addon ? model.addonDetails[config.id] : nil,
+            refreshingAddon: model.refreshingAddons.contains(config.id),
+            onRefreshAddon: config.kind == .addon ? { Task { await model.refreshAddon(config.id) } } : nil
         )
     }
 }
@@ -139,61 +142,159 @@ private struct SourceRow: View {
     let dimmed: Bool
     let isOn: Binding<Bool>?
     let onEdit: (() -> Void)?
+    let addonDetails: AddonHealthDetails?
+    let refreshingAddon: Bool
+    let onRefreshAddon: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var addonDetailsExpanded = false
 
     var body: some View {
         let large = typeSize.isAccessibilitySize
-        HStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
-                Text("\(position)")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .frame(width: 18, alignment: .leading)
-                Spacer().frame(width: 6)
-                SettingsIcon(symbol: symbol)
-                Spacer().frame(width: SettingsMetrics.iconGap)
-                VStack(alignment: .leading, spacing: 2) {
-                    // Android's 1 + 2 lines, relaxed at accessibility sizes where they would
-                    // truncate to a word.
-                    Text(config.displayName)
-                        .foregroundStyle(.primary)
-                        .lineLimit(large ? 3 : 1)
-                    Text(status)
-                        .font(.subheadline)
-                        .foregroundStyle(statusIsError ? Color.red : Color.secondary)
-                        .lineLimit(large ? nil : 2)
+                HStack(spacing: 0) {
+                    Text("\(position)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .frame(width: 18, alignment: .leading)
+                    Spacer().frame(width: 6)
+                    SettingsIcon(symbol: symbol)
+                    Spacer().frame(width: SettingsMetrics.iconGap)
+                    VStack(alignment: .leading, spacing: 2) {
+                        // Android's 1 + 2 lines, relaxed at accessibility sizes where they would
+                        // truncate to a word.
+                        Text(config.displayName)
+                            .foregroundStyle(.primary)
+                            .lineLimit(large ? 3 : 1)
+                        Text(status)
+                            .font(.subheadline)
+                            .foregroundStyle(statusIsError ? Color.red : Color.secondary)
+                            .lineLimit(large ? nil : 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            }
-            .opacity(dimmed ? 0.4 : 1)
-            .contentShape(Rectangle())
-            .onTapGesture { onEdit?() }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(onEdit != nil ? .isButton : [])
-            .accessibilityAction { onEdit?() }
+                .opacity(dimmed ? 0.4 : 1)
+                .contentShape(Rectangle())
+                .onTapGesture { onEdit?() }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(onEdit != nil ? .isButton : [])
+                .accessibilityAction { onEdit?() }
 
-            Spacer().frame(width: 8)
-            if let isOn {
-                Toggle(config.displayName, isOn: isOn)
-                    .labelsHidden()
-                    .tint(Color.accentColor)
-            } else {
-                Text(L10n.alwaysOn)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Spacer().frame(width: 8)
+                if let isOn {
+                    Toggle(config.displayName, isOn: isOn)
+                        .labelsHidden()
+                        .tint(Color.accentColor)
+                } else {
+                    Text(L10n.alwaysOn)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 40)
+
+            if let onRefreshAddon {
+                DisclosureGroup(isExpanded: $addonDetailsExpanded) {
+                    AddonHealthDetailsView(details: addonDetails, isRefreshing: refreshingAddon, onRefresh: onRefreshAddon)
+                        .padding(.leading, SettingsMetrics.textInset + 8)
+                        .padding(.top, 4)
+                } label: {
+                    Text(L10n.tr("addon_details"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("sources.addonDetailsDisclosure")
             }
         }
-        .frame(minHeight: 40)
-        // Android's source rows: 60 pt tall, 10 above and below.
+        // Android's source rows: 60 pt tall, 10 above and below; expanded details grow naturally.
         .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
     }
 
     private var symbol: String {
         switch config.kind {
         case .addon, .customModule, .module: return "puzzlepiece.extension.fill"
-        case .jioSaavn: return "waveform"
+        case .jioSaavn: return AppSymbol.waveform
         case .youtube: return "play.circle.fill"
+        }
+    }
+}
+
+private struct AddonHealthDetailsView: View {
+    let details: AddonHealthDetails?
+    let isRefreshing: Bool
+    let onRefresh: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            detailRow(L10n.tr("addon_version"), value: details?.manifest?.version.nonBlank ?? "—")
+            Text(L10n.tr("addon_capabilities"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            capabilityRow(L10n.tr("addon_search"), resource: "search")
+            capabilityRow(L10n.tr("addon_stream"), resource: "stream")
+            detailRow(L10n.tr("addon_connection"), value: connectionMessage, valueColor: connectionColor)
+
+            Button(action: onRefresh) {
+                HStack(spacing: 8) {
+                    if isRefreshing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: AppSymbol.retry)
+                    }
+                    Text(isRefreshing ? L10n.testing : L10n.tr("refresh_addon_manifest"))
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(isRefreshing)
+            .accessibilityLabel(L10n.tr("refresh_addon_manifest"))
+            .accessibilityIdentifier("sources.addonRefresh")
+        }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sources.addonDetails")
+    }
+
+    @ViewBuilder
+    private func capabilityRow(_ name: String, resource: String) -> some View {
+        HStack(spacing: 8) {
+            Text(name).foregroundStyle(.primary)
+            Spacer(minLength: 12)
+            Text(details?.manifest?.declares(resource) == true ? L10n.tr("addon_capability_declared") : L10n.tr("addon_capabilities_undeclared"))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func detailRow(_ label: String, value: String, valueColor: Color = .secondary) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            Text(value)
+                .foregroundStyle(valueColor)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var connectionMessage: String {
+        switch details?.health {
+        case .some(.ok(let detail)):
+            return detail.map { "\(L10n.connected) · \($0)" } ?? L10n.connected
+        case .some(.unreachable(let reason)): return L10n.sourceUnreachable(reason)
+        case .some(.rejected(let reason)): return reason
+        case .none: return L10n.checking
+        }
+    }
+
+    private var connectionColor: Color {
+        switch details?.health {
+        case .some(.unreachable), .some(.rejected): return .red
+        default: return .secondary
         }
     }
 }
@@ -207,7 +308,7 @@ private struct AddSourceRow: View {
         Button(action: action) {
             HStack(spacing: 0) {
                 Spacer().frame(width: 24)
-                Image(systemName: "plus")
+                Image(systemName: AppSymbol.plus)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: SettingsMetrics.iconSize)
@@ -244,7 +345,7 @@ private struct RemoteLibrarySection: View {
         SettingsGroup(header: kind.title, footer: kind.description) {
             SettingsRow(symbol: kind.symbol, title: kind.title, subtitle: kind.summary(settings), action: onEdit)
             if kind.isConfigured(settings) {
-                SettingsRow(symbol: "server.rack", title: testing ? L10n.testing : (testResult ?? L10n.test),
+                SettingsRow(symbol: AppSymbol.sources, title: testing ? L10n.testing : (testResult ?? L10n.test),
                             subtitle: kind.listSubtitle) {
                     guard !testing else { return }
                     testing = true
@@ -254,7 +355,7 @@ private struct RemoteLibrarySection: View {
                         testing = false
                     }
                 }
-                SettingsRow(symbol: "trash", title: kind.disconnectTitle) {
+                SettingsRow(symbol: AppSymbol.trash, title: kind.disconnectTitle) {
                     kind.disconnect(settings)
                     testResult = nil
                 }

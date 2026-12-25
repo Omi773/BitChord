@@ -41,7 +41,12 @@ enum ToneFile {
                 AVEncoderBitRateKey: bitrate,
             ]
         }
-        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let file: AVAudioFile
+        do {
+            file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        } catch {
+            throw XCTSkip("CoreAudio cannot create playback test audio on this host: \(error.localizedDescription)")
+        }
         var phase = 0.0
         for segment in segments {
             let frames = AVAudioFrameCount(segment.seconds * sampleRate)
@@ -64,7 +69,15 @@ enum ToneFile {
             if case .tone(let frequency, _, _) = segment {
                 phase += 2 * Double.pi * frequency / sampleRate * Double(frames)
             }
-            try file.write(from: buffer)
+            do {
+                try file.write(from: buffer)
+            } catch {
+                #if os(macOS)
+                throw XCTSkip("CoreAudio cannot write playback test audio on this host: \(error.localizedDescription)")
+                #else
+                throw error
+                #endif
+            }
         }
         return url
     }

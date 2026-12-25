@@ -43,20 +43,32 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     /// minute. No readable manifest is not no addon: one that answers a search is healthy, and says
     /// which kind of working it is.
     public func health() async -> SourceHealth {
-        if sourceConfig.baseUrl.nonBlank == nil { return .rejected("An addon URL is required") }
-        switch await client.manifest() {
+        await healthDetails().health
+    }
+
+    /// A manifest plus its latest connection result. An explicit refresh bypasses the cached manifest,
+    /// but keeps the configured URL, credentials and source-ordering untouched.
+    public func healthDetails(refreshManifest: Bool = false) async -> AddonHealthDetails {
+        guard sourceConfig.baseUrl.nonBlank != nil else {
+            return AddonHealthDetails(manifest: nil, health: .rejected("An addon URL is required"))
+        }
+        let result = refreshManifest ? await client.refreshManifest() : await client.manifest()
+        switch result {
         case .success(let manifest):
             let parts = [manifest.displayName.nonBlank, manifest.version.nonBlank.map { "v\($0)" }].compactMap { $0 }
-            return .ok(detail: parts.isEmpty ? nil : parts.joined(separator: " "))
+            let health = SourceHealth.ok(detail: parts.isEmpty ? nil : parts.joined(separator: " "))
+            return AddonHealthDetails(manifest: manifest, health: health)
         case .failure(let failure):
             if case .success = await client.probeSearch() {
                 SourcesLog.d("\(displayName): no manifest, but search answers")
-                return .ok(detail: "No manifest · search works")
+                return AddonHealthDetails(manifest: nil, health: .ok(detail: "No manifest · search works"))
             }
             let reason = failure.localizedDescription.nonBlank ?? "Could not reach the addon"
-            if case AddonError.rejected = failure { return .rejected(reason) }
+            if case AddonError.rejected = failure {
+                return AddonHealthDetails(manifest: nil, health: .rejected(reason))
+            }
             SourcesLog.w("addon unreachable for \(displayName): \(reason)")
-            return .unreachable(reason)
+            return AddonHealthDetails(manifest: nil, health: .unreachable(reason))
         }
     }
 
@@ -143,6 +155,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             SourcesLog.w("\(displayName): malformed URL for \(trackId); skipping it — \(url.prefix(120))")
             return nil
         }
+        let answer = answer.inheritingMetadata(from: rowsLock.withLock { rows[trackId] })
         if answer.isEncrypted {
             SourcesLog.w("\(displayName): \(trackId) came back encrypted, which BitChord never asked for — passing")
             return nil

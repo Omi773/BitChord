@@ -6,6 +6,14 @@ import XCTest
 /// jumped, silent outros end the track early.
 @MainActor
 final class SkipSilenceEngineTests: EngineTestCase {
+    override func setUp() async throws {
+        #if os(macOS)
+        throw XCTSkip("Skip-silence playback timing requires the iOS audio render path")
+        #else
+        try await super.setUp()
+        #endif
+    }
+
     func testAFileWithATwoSecondSilentIntroStartsAtAboutTwoSeconds() async throws {
         let url = try ToneFile.write([.silence(seconds: 2), .tone(frequency: 440, seconds: 3)], to: directory, name: "silence-intro")
         let item = PlayableItem.file(url, id: "silence-intro")

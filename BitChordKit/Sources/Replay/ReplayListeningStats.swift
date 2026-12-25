@@ -412,6 +412,15 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
         lock.withLock { monthsLocked() }
     }
 
+    /// Per-day listening milliseconds for one locally stored month.
+    public func dailyTotals(for month: ReplayMonth) -> [Int: Int64] {
+        flush()
+        return lock.withLock {
+            if let bucket = open[month.key] { return bucket.days }
+            return (try? store.load(ReplayStoredBucket.self, from: "\(month.key).json"))?.days ?? [:]
+        }
+    }
+
     private func monthsLocked() -> [ReplayMonth] {
         var months = Set(open.keys.compactMap(ReplayMonth.init(key:)))
         if let names = try? store.fileNames() {

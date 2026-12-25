@@ -561,20 +561,22 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             let reachable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroup) != nil
             DebugLog.i("Widget", "app group \(SharedConstants.appGroup) \(reachable ? "reachable" : "NOT reachable: the widget gets no data")")
         }
-        // Shuffle, repeat and the ends of the queue change the widget's face (the 4x1's Shuffle,
-        // which buttons are dimmed) but aren't playback events, so they are watched here.
+        // Shuffle, repeat, host locks, restart availability and the ends of the queue change the
+        // widget's face, but aren't all playback events, so the observable state is watched here.
         queueShapeTracker = ChangeTracker.track({ [weak player] in QueueShape(player) }, initial: false) { [weak self] _ in
             guard let self, self.player?.currentSong != nil else { return }
             self.write()
         }
     }
 
-    /// The parts of the queue the widget draws besides the song.
+    /// The queue and transport state the widget draws besides the song.
     private struct QueueShape: Equatable {
         var shuffle = false
         var repeatMode = ""
         var hasNext = false
         var hasPrevious = false
+        var canRestartCurrent = false
+        var controlsLocked = false
 
         @MainActor
         init(_ player: PlayerController?) {
@@ -583,6 +585,8 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             repeatMode = "\(player.repeatMode)"
             hasNext = player.hasNext
             hasPrevious = player.hasPrevious
+            canRestartCurrent = player.position > AudioPlayerEngine.backRestartsAfter
+            controlsLocked = player.controlsLocked
         }
     }
 
@@ -607,6 +611,8 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             repeatMode: repeatMode,
             hasNext: player.hasNext,
             hasPrevious: player.hasPrevious,
+            canRestartCurrent: player.position > AudioPlayerEngine.backRestartsAfter,
+            controlsLocked: player.controlsLocked,
             positionMs: Int64(player.position * 1_000),
             durationMs: Int64(player.duration * 1_000),
             updatedAt: now
@@ -669,11 +675,14 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     }
 
     func playback(progress song: Song, positionMs: Int64, durationMs: Int64, isPlaying: Bool) {
-        // Position only: saved for extrapolation, but not worth a widget reload.
+        // Position only: saved for extrapolation. Redraw only when it crosses the point where
+        // Previous changes from a dimmed queue boundary into a restart-current action.
         guard let player, var snapshot = Self.snapshot(of: player, playing: isPlaying) else { return }
         snapshot.artworkFileName = lastWritten?.artworkFileName
+        let changedVisibly = lastWritten.map { !$0.sameFace(as: snapshot) } ?? true
         snapshot.save(to: defaults)
         lastWritten = snapshot
+        if changedVisibly { reload() }
     }
 
     func playback(didChangeLike status: LikeStatus, song: Song) {
@@ -691,5 +700,6 @@ private extension NowPlayingSnapshot {
         videoId == other.videoId && isPlaying == other.isPlaying && isLiked == other.isLiked
             && artworkFileName == other.artworkFileName && shuffleEnabled == other.shuffleEnabled
             && repeatMode == other.repeatMode && hasNext == other.hasNext && hasPrevious == other.hasPrevious
+            && canRestartCurrent == other.canRestartCurrent && controlsLocked == other.controlsLocked
     }
 }

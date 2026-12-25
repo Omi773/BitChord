@@ -131,7 +131,7 @@ struct LibraryShelfCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
             HStack(spacing: 4) {
                 if isPinned {
-                    Image(systemName: "pin.fill")
+                    Image(systemName: AppSymbol.pinned)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(L10n.pinned)

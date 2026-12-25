@@ -225,6 +225,10 @@ struct RouteDestination: View {
             ListenTogetherScreen()
         case .replay:
             ReplayScreen()
+        case .listeningInsights:
+            ListeningInsightsScreen()
+        case .savedQueues:
+            SavedQueuesScreen()
         case .libraryShowAll(let browseId, let title):
             LibraryShowAllScreen(browseId: browseId, title: title)
         }

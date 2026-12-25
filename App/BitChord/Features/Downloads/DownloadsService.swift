@@ -55,6 +55,8 @@ enum LocalFolder: String, Hashable, CaseIterable {
     }
 }
 
+typealias WebDavUploadProgressHandler = @MainActor @Sendable ([String: WebDavUploads.TrackState]) -> Void
+
 /// What the Downloads screens need from the app.
 @MainActor
 protocol DownloadsService: AnyObject {
@@ -74,7 +76,10 @@ protocol DownloadsService: AnyObject {
     /// Deletes the files behind `videoIds` and reports the space freed.
     @discardableResult func delete(_ videoIds: [String]) -> DownloadDeletion
     /// Copies audio picked in Files into the library (the Local Music folder's source on iOS).
-    func importFiles(at urls: [URL]) async -> LocalImportResult
+    func importFiles(
+        at urls: [URL],
+        onProgress: @escaping @MainActor @Sendable (LocalImportProgress) -> Void
+    ) async -> LocalImportResult
     func cancelDownload(_ videoId: String)
     func retryDownload(_ videoId: String)
     /// Whether the queue is holding for Wi-Fi (Wi-Fi only on, connection metered) — the held row's
@@ -86,6 +91,7 @@ protocol DownloadsService: AnyObject {
     /// Sends `songs` to the WebDAV server, asking `onConflict` about each name already there.
     func uploadToWebDAV(
         _ songs: [Song],
+        onProgress: @escaping WebDavUploadProgressHandler,
         onConflict: @escaping @Sendable (WebDavUploads.ConflictRequest) async -> WebDavUploads.Resolution
     ) async -> WebDavUploads.Summary
 
@@ -93,7 +99,7 @@ protocol DownloadsService: AnyObject {
     /// (MainActivity's `LaunchedEffect(webdavUrl)` / `LaunchedEffect(smbHost)`).
     func networkSettingsKey(_ kind: NetworkLibraryKind) -> String
     /// Lists an SMB share or WebDAV server as rows; a failure names its cause.
-    func listNetworkLibrary(_ kind: NetworkLibraryKind) async -> LoadState<[Song]>
+    func listNetworkLibrary(_ kind: NetworkLibraryKind) async throws -> LoadState<[Song]>
     /// A drawable cover for a track on an SMB share or WebDAV server (sidecar picture behind auth,
     /// or the picture embedded in the file), or nil.
     func remoteArtwork(for song: Song) async -> URL?
@@ -101,22 +107,22 @@ protocol DownloadsService: AnyObject {
 
 /// Listing helpers shared by the live service and its tests.
 enum NetworkListing {
-    /// Maps a listing onto the page state. The repositories answer an unreadable server with no rows
-    /// (they swallow the error), so an empty answer is checked once more against the server: a
-    /// share that refuses the login is not an empty share, and "no audio files" would send the user
-    /// hunting through folder paths for a password problem (RemoteListing.kt's reason to exist).
+    /// Maps one authoritative listing onto the page state. Listing failures are
+    /// shown as failures, not re-probed and misrepresented as an empty library;
+    /// cancellation stays cancellation so a superseded screen load is discarded.
     static func state(
         isConfigured: Bool,
         emptyMessage: String,
-        songs: () async -> [Song],
-        probe: () async throws -> Void
-    ) async -> LoadState<[Song]> {
+        listing: () async throws -> [Song]
+    ) async throws -> LoadState<[Song]> {
         guard isConfigured else { return .error(emptyMessage) }
-        let listed = await songs()
-        if !listed.isEmpty { return .success(listed) }
         do {
-            try await probe()
-            return .error(emptyMessage)
+            try Task.checkCancellation()
+            let songs = try await listing()
+            try Task.checkCancellation()
+            return songs.isEmpty ? .error(emptyMessage) : .success(songs)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             return RemoteListing.state(for: Result<[Song], Error>.failure(error), emptyMessage: emptyMessage)
         }
@@ -155,8 +161,11 @@ final class LiveDownloadsService: DownloadsService {
     func isDownloaded(_ videoId: String) -> Bool { library.isDownloaded(videoId) }
     func delete(_ videoIds: [String]) -> DownloadDeletion { library.delete(videoIds) }
 
-    func importFiles(at urls: [URL]) async -> LocalImportResult {
-        await LocalMusicImporter(library: library).importItems(at: urls)
+    func importFiles(
+        at urls: [URL],
+        onProgress: @escaping @MainActor @Sendable (LocalImportProgress) -> Void
+    ) async -> LocalImportResult {
+        await LocalMusicImporter(library: library).importItems(at: urls, onProgress: onProgress)
     }
 
     func cancelDownload(_ videoId: String) { model.downloads.cancel(videoId) }
@@ -176,11 +185,19 @@ final class LiveDownloadsService: DownloadsService {
 
     func uploadToWebDAV(
         _ songs: [Song],
+        onProgress: @escaping WebDavUploadProgressHandler,
         onConflict: @escaping @Sendable (WebDavUploads.ConflictRequest) async -> WebDavUploads.Resolution
     ) async -> WebDavUploads.Summary {
         let items = songs.compactMap(uploadItem)
         let uploads = WebDavUploads(client: WebDavClient(), credentials: webDavCredentials, notifier: WebDavUploadLocalNotifier())
+        let states = await uploads.stateUpdates()
+        let progressTask = Task { @MainActor in
+            for await update in states { onProgress(update) }
+        }
         var summary = await uploads.upload(items, onConflict: onConflict)
+        progressTask.cancel()
+        await progressTask.value
+        onProgress(await uploads.states())
         // A song with no file behind it can't go up; it counts as failed rather than vanishing.
         summary.failed += songs.count - items.count
         return summary
@@ -204,20 +221,18 @@ final class LiveDownloadsService: DownloadsService {
         }
     }
 
-    func listNetworkLibrary(_ kind: NetworkLibraryKind) async -> LoadState<[Song]> {
+    func listNetworkLibrary(_ kind: NetworkLibraryKind) async throws -> LoadState<[Song]> {
         switch kind {
         case .smb:
             let credentials = smbCredentials
             let repository = SmbRepository(credentials: credentials,
                                            client: SmbClient(credentials: credentials, pool: model.smbPool(for: credentials)))
-            return await NetworkListing.state(isConfigured: repository.isConfigured, emptyMessage: L10n.smbEmpty,
-                                              songs: { await repository.getSongs() },
-                                              probe: { try await repository.testConnection() })
+            return try await NetworkListing.state(isConfigured: repository.isConfigured, emptyMessage: L10n.smbEmpty,
+                                                  listing: { try await repository.getSongs() })
         case .webDAV:
             let repository = WebDavRepository(credentials: webDavCredentials, client: WebDavClient())
-            return await NetworkListing.state(isConfigured: repository.isConfigured, emptyMessage: L10n.webdavEmpty,
-                                              songs: { await repository.getSongs() },
-                                              probe: { try await repository.testConnection() })
+            return try await NetworkListing.state(isConfigured: repository.isConfigured, emptyMessage: L10n.webdavEmpty,
+                                                  listing: { try await repository.getSongs() })
         }
     }
 
@@ -247,11 +262,18 @@ final class DownloadsContext {
     private(set) var conflict: WebDavUploads.ConflictRequest?
     /// The prompt's "Apply to all" box.
     var applyToAll = false
+    /// Current per-track state for the in-app upload progress card.
+    private(set) var uploadStates: [String: WebDavUploads.TrackState] = [:]
+    private(set) var uploadTitles: [String: String] = [:]
+    private(set) var uploadTotal = 0
+    private(set) var uploadCurrentID: String?
+    private(set) var isUploading = false
     /// Bumped when an upload put something on the server, so an open WebDAV page lists again.
     private(set) var webDAVRevision = 0
     @ObservationIgnored private var pendingAnswer: CheckedContinuation<WebDavUploads.Resolution, Never>?
-    /// The batch the next upload waits behind.
+    /// The batch the next upload waits behind; all batches remain cancellable while queued.
     @ObservationIgnored private var lastUpload: Task<Void, Never>?
+    @ObservationIgnored private var uploadTasks: [UUID: Task<Void, Never>] = [:]
 
     init(service: DownloadsService) {
         self.service = service
@@ -291,36 +313,73 @@ final class DownloadsContext {
     /// on ``conflict`` until the prompt answers it, so this needs nothing more than the summary.
     func upload(_ songs: [Song]) async {
         guard !songs.isEmpty else { return }
-        // Android's progress lived in a notification; iOS has no ongoing notifications (PORTING §4),
-        // so the start of the batch is said in the app instead.
         notify(L10n.uploadingSongCount(songs.count), "arrow.up.circle")
-        // One batch at a time: the prompt answers one clash, so a second batch must not take over
-        // the clash the first one is waiting on.
         let previous = lastUpload
+        let id = UUID()
         let batch = Task { [weak self] in
             await previous?.value
+            guard !Task.isCancelled else { return }
             await self?.send(songs)
         }
+        uploadTasks[id] = batch
         lastUpload = batch
         await batch.value
+        uploadTasks[id] = nil
+        if uploadTasks.isEmpty {
+            lastUpload = nil
+            isUploading = false
+            uploadStates = [:]
+            uploadTitles = [:]
+            uploadTotal = 0
+            uploadCurrentID = nil
+        }
+    }
+
+    /// Cancels the active batch and any batches queued behind it.
+    func cancelUpload() {
+        for task in uploadTasks.values { task.cancel() }
+        if pendingAnswer != nil { resolveConflict(.skip) }
     }
 
     private func send(_ songs: [Song]) async {
-        let summary = await service.uploadToWebDAV(songs) { [weak self] request in
+        guard !Task.isCancelled else { return }
+        isUploading = true
+        uploadTitles = Dictionary(songs.map { ($0.videoId, $0.title) }, uniquingKeysWith: { first, _ in first })
+        uploadTotal = songs.count
+        uploadStates = [:]
+        uploadCurrentID = nil
+        let summary = await service.uploadToWebDAV(songs, onProgress: { [weak self] states in
+            self?.uploadStates = states
+            self?.uploadCurrentID = states.first(where: { _, state in
+                switch state {
+                case .queued, .running: return true
+                case .done, .failed, .skipped, .cancelled: return false
+                }
+            })?.key
+        }) { [weak self] request in
             await self?.ask(request) ?? WebDavUploads.Resolution(choice: .skip, applyToAll: true)
         }
-        if summary.total > 0 {
+        if summary.cancelled {
+            notify(DownloadsText.uploadCancelled, nil)
+        } else if summary.total > 0 {
             notify(L10n.webdavUploadSummary(summary.uploaded, summary.skipped, summary.failed), nil)
         }
         if summary.uploaded > 0 { webDAVRevision += 1 }
     }
 
     private func ask(_ request: WebDavUploads.ConflictRequest) async -> WebDavUploads.Resolution {
-        await withCheckedContinuation { continuation in
-            pendingAnswer?.resume(returning: WebDavUploads.Resolution(choice: .skip))
-            pendingAnswer = continuation
-            applyToAll = false
-            conflict = request
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                pendingAnswer?.resume(returning: WebDavUploads.Resolution(choice: .skip))
+                pendingAnswer = continuation
+                applyToAll = false
+                conflict = request
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.pendingAnswer != nil else { return }
+                self.resolveConflict(.skip)
+            }
         }
     }
 

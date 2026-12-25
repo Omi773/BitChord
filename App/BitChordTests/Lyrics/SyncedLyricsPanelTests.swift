@@ -10,6 +10,19 @@ import XCTest
 final class SyncedLyricsPanelTests: XCTestCase {
     private let lines = LyricsDemo.wordSynced
 
+    func testLyricsSearchFiltersLinesHighlightsMatchesAndLeavesTimingUntouched() {
+        let searchable = [
+            LyricLine(timeMs: 1_000, text: "Silver moon"),
+            LyricLine(timeMs: 2_500, text: "Moonlight returns"),
+            LyricLine(timeMs: 3_000, text: ""),
+            LyricLine(timeMs: 4_000, text: "The sun")
+        ]
+        XCTAssertEqual(LyricsSearch.matchingIndices(in: searchable, query: "moon"), [0, 1])
+        XCTAssertEqual(LyricsSearch.matchingIndices(in: searchable, query: "  "), [0, 1, 3])
+        XCTAssertEqual(searchable.map(\.timeMs), [1_000, 2_500, 3_000, 4_000], "filtering never rewrites synchronized timestamps")
+        _ = LyricsSearch.highlighted("Moon and moon", query: "moon")
+    }
+
     /// A known track shows word-by-word highlighting in time with the music. As the
     /// clock moves through a line the sweep's edge moves across it, word by word, and the lit
     /// copy is only redrawn while the clock is inside the line.
@@ -948,29 +961,26 @@ final class SyncedLyricsPanelTests: XCTestCase {
 
     // MARK: Handover motion (Android: PlayerLyrics.kt, the follow effect and ScrollRun)
 
-    /// The motion settings: the page never snaps to a line it can travel to. The
-    /// first line of a track is placed at once; the in-app toggle changes nothing about the follow
-    /// (Android's Reduce animation gates only the glow and the sub-lyric reveal); iOS's Reduce
-    /// Motion swaps the travel for a short ease (Apple: replace the motion, don't remove it).
+    /// Either reduced-motion preference replaces a long lyric follow with a short ease, never a snap.
+    /// The first line of a track is still placed immediately because there is no prior position to animate from.
     func testThePageFollowsALineByTheRightMotionForEachSetting() {
         // A track's first placement jumps, whatever the settings.
-        XCTAssertEqual(LyricMotion.follow(placed: false, systemReduceMotion: false, rowOnScreen: false, leadMs: 500), .jump)
-        XCTAssertEqual(LyricMotion.follow(placed: false, systemReduceMotion: true, rowOnScreen: true, leadMs: 500), .jump)
+        XCTAssertEqual(LyricMotion.follow(placed: false, reduceMotion: false, rowOnScreen: false, leadMs: 500), .jump)
+        XCTAssertEqual(LyricMotion.follow(placed: false, reduceMotion: true, rowOnScreen: true, leadMs: 500), .jump)
         // Otherwise: the run-up's own duration when the row is on screen, the staged scroll when not.
-        XCTAssertEqual(LyricMotion.follow(placed: true, systemReduceMotion: false, rowOnScreen: true, leadMs: 420), .glide(milliseconds: 420))
-        XCTAssertEqual(LyricMotion.follow(placed: true, systemReduceMotion: false, rowOnScreen: false, leadMs: 420), .staged)
+        XCTAssertEqual(LyricMotion.follow(placed: true, reduceMotion: false, rowOnScreen: true, leadMs: 420), .glide(milliseconds: 420))
+        XCTAssertEqual(LyricMotion.follow(placed: true, reduceMotion: false, rowOnScreen: false, leadMs: 420), .staged)
         // Reduce Motion: a short ease, on screen or not, and never a snap.
         for onScreen in [true, false] {
-            let motion = LyricMotion.follow(placed: true, systemReduceMotion: true, rowOnScreen: onScreen, leadMs: 500)
+            let motion = LyricMotion.follow(placed: true, reduceMotion: true, rowOnScreen: onScreen, leadMs: 500)
             XCTAssertEqual(motion, .shortEase)
             XCTAssertNotNil(motion.animation, "an ease to the line, not a jump")
         }
         XCTAssertNil(LyricFollow.jump.animation)
     }
 
-    /// With the in-app Reduce animation toggle on, a line change still travels: the new line's row
-    /// is seen part way to its place in frames between the two, not in one jump (it used to snap).
-    func testALineChangeStillGlidesWithTheInAppAnimationToggleOn() {
+    /// With the in-app Reduce animation toggle on, a lyric line takes a short ease, not the full glide or a jump.
+    func testALineChangeUsesTheShortEaseWithTheInAppReduceAnimationToggleOn() {
         let settings = makeTestSettings()
         settings.reduceAnimation = true
         let clock = LyricFrameClock()

@@ -24,12 +24,14 @@ public struct SmbRepository: Sendable {
         credentials.isConfigured
     }
 
-    /// Every audio file on the share as a row. Empty when unconfigured or
-    /// when the server can't be read — a failed listing is reported through
-    /// ``RemoteListing`` by the caller, never as silence here.
-    public func getSongs() async -> [Song] {
+    /// Every audio file on the share as a row. Network, authentication and
+    /// cancellation errors propagate so callers never mistake a failed listing
+    /// for an empty share.
+    public func getSongs() async throws -> [Song] {
+        try Task.checkCancellation()
         guard credentials.isConfigured else { return [] }
-        guard let listing = try? await client.listLibrary() else { return [] }
+        let listing = try await client.listLibrary()
+        try Task.checkCancellation()
         let artByDir = Dictionary(grouping: listing.images, by: { Self.dirKey($0.path) })
         return listing.audio.map { entry in
             toSong(entry, siblings: artByDir[Self.dirKey(entry.path)] ?? [])

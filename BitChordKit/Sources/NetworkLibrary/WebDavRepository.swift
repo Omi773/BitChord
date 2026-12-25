@@ -23,11 +23,14 @@ public struct WebDavRepository: Sendable {
         credentials.isConfigured
     }
 
-    /// Every audio file on the server as a row. Empty when unconfigured or
-    /// when the server can't be read.
-    public func getSongs() async -> [Song] {
+    /// Every audio file on the server as a row. Network, authentication and
+    /// cancellation errors propagate so callers never mistake a failed listing
+    /// for an empty library.
+    public func getSongs() async throws -> [Song] {
+        try Task.checkCancellation()
         guard credentials.isConfigured else { return [] }
-        guard let listing = try? await client.listLibrary(credentials) else { return [] }
+        let listing = try await client.listLibrary(credentials)
+        try Task.checkCancellation()
         let artByDir = Dictionary(grouping: listing.images, by: { Self.dirKey($0.url) })
         return listing.audio.map { entry in
             entryToSong(entry, artworkUrl: Self.artworkFor(fileUrl: entry.url, siblings: artByDir[Self.dirKey(entry.url)] ?? []))

@@ -61,6 +61,37 @@ public struct LocalImportResult: Sendable {
     public var imported: [Song] = []
     /// Files left out, and why ("Already in your library", "Can't be played on this device", …).
     public var skipped: [Skipped] = []
+    /// The user cancelled the operation. Completed imports remain valid; the in-progress file is removed.
+    public var cancelled = false
+}
+
+/// Progress through one local-file import. The fraction includes completed files and the current
+/// file's copied bytes, so a large file moves the indicator before it is committed.
+public struct LocalImportProgress: Sendable, Equatable {
+    public var completedFiles: Int
+    public var totalFiles: Int
+    public var currentFile: String?
+    public var currentFileBytes: Int64
+    public var currentFileSize: Int64
+    public var isScanning: Bool
+
+    public init(completedFiles: Int = 0, totalFiles: Int = 0, currentFile: String? = nil,
+                currentFileBytes: Int64 = 0, currentFileSize: Int64 = 0, isScanning: Bool = false) {
+        self.completedFiles = completedFiles
+        self.totalFiles = totalFiles
+        self.currentFile = currentFile
+        self.currentFileBytes = currentFileBytes
+        self.currentFileSize = currentFileSize
+        self.isScanning = isScanning
+    }
+
+    public var fraction: Double? {
+        guard totalFiles > 0 else { return nil }
+        let current = currentFile == nil || currentFileSize <= 0
+            ? 0
+            : min(max(Double(currentFileBytes) / Double(currentFileSize), 0), 1)
+        return min(max((Double(completedFiles) + current) / Double(totalFiles), 0), 1)
+    }
 }
 
 /// Copies audio files picked in Files into the app container and records them in the
@@ -88,50 +119,95 @@ public final class LocalMusicImporter {
     /// Whether `videoId` names an imported file rather than a YouTube track.
     public nonisolated static func isImportedID(_ videoId: String) -> Bool { videoId.hasPrefix(idPrefix) }
 
-    /// Imports every picked file, and every music file inside a picked folder.
-    ///
-    /// Files picked one by one are taken as the user's decision: any playable format, any length.
-    /// Files found by walking a folder go through ``LocalMediaFilter/isEligibleLocalMusic`` first,
-    /// the same gate Android put on MediaStore rows, because a folder is where voice notes and
-    /// ringtones hide.
-    public func importItems(at urls: [URL]) async -> LocalImportResult {
+    /// Imports every picked file, and every music file inside a picked folder. Security-scoped
+    /// access stays active through scanning, tag reads and the final staged copy. The copy is
+    /// streamed off the main actor, verified before it is moved into Imported/, and only then
+    /// recorded; cancellation or a failed record write removes the uncommitted copy.
+    public func importItems(
+        at urls: [URL],
+        onProgress: @escaping @MainActor @Sendable (LocalImportProgress) -> Void = { _ in }
+    ) async -> LocalImportResult {
         var result = LocalImportResult()
+        var scopedURLs: [URL] = []
+        defer { scopedURLs.forEach { $0.stopAccessingSecurityScopedResource() } }
+        var work: [(url: URL, fromFolder: Bool)] = []
+
         for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard !Task.isCancelled else { result.cancelled = true; return result }
+            if url.startAccessingSecurityScopedResource() { scopedURLs.append(url) }
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory) else {
-                result.skipped.append(.init(name: url.lastPathComponent, reason: "Couldn't be opened"))
+                result.skipped.append(.init(name: url.lastPathComponent, reason: "Couldn't be opened; access may have expired"))
                 continue
             }
             if isDirectory.boolValue {
-                for file in Self.audioFiles(in: url) {
-                    await importFile(file, fromFolder: true, into: &result)
+                onProgress(LocalImportProgress(totalFiles: work.count, currentFile: url.lastPathComponent, isScanning: true))
+                let scan = Task.detached(priority: .utility) { try Self.audioFiles(in: url) }
+                do {
+                    let files = try await withTaskCancellationHandler {
+                        try await scan.value
+                    } onCancel: {
+                        scan.cancel()
+                    }
+                    work.append(contentsOf: files.map { ($0, true) })
+                } catch is CancellationError {
+                    result.cancelled = true
+                    return result
+                } catch {
+                    result.skipped.append(.init(name: url.lastPathComponent, reason: "Couldn't read the selected folder"))
                 }
+                onProgress(LocalImportProgress(totalFiles: work.count, isScanning: false))
             } else {
-                await importFile(url, fromFolder: false, into: &result)
+                work.append((url, false))
             }
+        }
+
+        var completed = 0
+        onProgress(LocalImportProgress(totalFiles: work.count))
+        for item in work {
+            guard !Task.isCancelled else { result.cancelled = true; break }
+            onProgress(LocalImportProgress(completedFiles: completed, totalFiles: work.count,
+                                           currentFile: item.url.lastPathComponent,
+                                           currentFileSize: DownloadStore.fileSize(item.url)))
+            await importFile(item.url, fromFolder: item.fromFolder, totalFiles: work.count,
+                             completedFiles: completed, into: &result, onProgress: onProgress)
+            if result.cancelled { break }
+            completed += 1
+            onProgress(LocalImportProgress(completedFiles: completed, totalFiles: work.count))
         }
         return result
     }
 
-    private static func audioFiles(in folder: URL) -> [URL] {
+    private nonisolated static func audioFiles(in folder: URL) throws -> [URL] {
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else { return [] }
+        ) else { throw DownloadError("Couldn't read the selected folder") }
         var files: [URL] = []
-        for case let url as URL in enumerator where LocalMediaFilter.isPlayableAudioFileName(url.lastPathComponent) {
+        while let url = enumerator.nextObject() as? URL {
+            try Task.checkCancellation()
+            guard LocalMediaFilter.isPlayableAudioFileName(url.lastPathComponent) else { continue }
             if (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true { files.append(url) }
         }
         return files.sorted { $0.path(percentEncoded: false) < $1.path(percentEncoded: false) }
     }
 
-    private func importFile(_ source: URL, fromFolder: Bool, into result: inout LocalImportResult) async {
+    private func importFile(
+        _ source: URL,
+        fromFolder: Bool,
+        totalFiles: Int,
+        completedFiles: Int,
+        into result: inout LocalImportResult,
+        onProgress: @escaping @MainActor @Sendable (LocalImportProgress) -> Void
+    ) async {
         let name = source.lastPathComponent
         guard LocalMediaFilter.isPlayableAudioFileName(name) else {
             if !fromFolder { result.skipped.append(.init(name: name, reason: "Can't be played on this device")) }
+            return
+        }
+        guard FileManager.default.isReadableFile(atPath: source.path(percentEncoded: false)) else {
+            result.skipped.append(.init(name: name, reason: "Couldn't be read; access may have expired"))
             return
         }
         let size = DownloadStore.fileSize(source)
@@ -139,14 +215,9 @@ public final class LocalMusicImporter {
             result.skipped.append(.init(name: name, reason: "The file is empty"))
             return
         }
-        let fingerprint = await Task.detached { Self.fingerprint(of: source) }.value
-        if let fingerprint, let existing = library.importedRecord(where: { $0.videoId == Self.idPrefix + fingerprint }),
-           library.store.exists(relativePath: existing.path) {
-            result.skipped.append(.init(name: name, reason: "Already in your library"))
-            return
-        }
 
         let tags = await EmbeddedTags.read(from: source)
+        guard !Task.isCancelled else { result.cancelled = true; return }
         guard tags.isPlayable else {
             result.skipped.append(.init(name: name, reason: "Can't be played on this device"))
             return
@@ -157,40 +228,107 @@ public final class LocalMusicImporter {
         }
 
         let store = library.store
-        let destination: URL
+        let staging = store.stagingDirectory.appending(path: "import-\(UUID().uuidString).part")
+        var finalURL: URL?
+        var recorded = false
+        defer {
+            try? FileManager.default.removeItem(at: staging)
+            if !recorded, let finalURL { try? FileManager.default.removeItem(at: finalURL) }
+        }
+
         do {
-            destination = try store.importDestination(for: name)
-            try FileManager.default.copyItem(at: source, to: destination)
+            try store.prepare()
+            let hashTask = Task.detached(priority: .userInitiated) {
+                try await Self.copyToStaging(source: source, destination: staging, expectedSize: size) { bytes in
+                    await onProgress(LocalImportProgress(completedFiles: completedFiles, totalFiles: totalFiles,
+                                                        currentFile: name, currentFileBytes: bytes, currentFileSize: size))
+                }
+            }
+            let fingerprint = try await withTaskCancellationHandler {
+                try await hashTask.value
+            } onCancel: {
+                hashTask.cancel()
+            }
+
+            if let existing = library.importedRecord(where: { $0.videoId == Self.idPrefix + fingerprint }),
+               library.store.exists(relativePath: existing.path) {
+                result.skipped.append(.init(name: name, reason: "Already in your library"))
+                return
+            }
+            try Task.checkCancellation()
+            let destination = try store.importDestination(for: name)
+            try FileManager.default.moveItem(at: staging, to: destination)
+            finalURL = destination
+            guard DownloadStore.fileSize(destination) == size, let path = store.relativePath(of: destination) else {
+                throw DownloadError("The imported copy could not be verified")
+            }
+
+            var artworkPath: String?
+            if let artwork = tags.artwork {
+                let tagger = MediaTagger(store: store, http: .shared)
+                let cover = MediaTagger.normalizedCover(artwork).map { DownloadArtwork(data: $0, mime: "image/jpeg") }
+                artworkPath = tagger.persistArtwork(sourceUrl: "import:\(fingerprint)", artwork: cover)
+            }
+
+            let stem = (name as NSString).deletingPathExtension
+            let record = SavedTrackRecord(
+                videoId: Self.idPrefix + fingerprint,
+                title: tags.title ?? (stem.isBlank ? name : stem),
+                artist: tags.artist ?? "Unknown Artist",
+                artworkPath: artworkPath,
+                durationText: tags.durationSeconds.map { DurationText.format(seconds: Int($0)) },
+                albumName: tags.album,
+                path: path,
+                dateAddedSeconds: Int64(Date().timeIntervalSince1970),
+                origin: .imported
+            )
+            try library.rememberImported(record)
+            recorded = true
+            if let song = library.song(for: record.videoId) { result.imported.append(song) }
+        } catch is CancellationError {
+            result.cancelled = true
         } catch {
             DebugLog.w("Downloads", "could not import \(name)", error: error)
-            result.skipped.append(.init(name: name, reason: "Couldn't be copied"))
-            return
+            result.skipped.append(.init(name: name, reason: "Couldn't be copied or saved; access may have expired"))
         }
-        guard let path = store.relativePath(of: destination) else { return }
+    }
 
-        var artworkPath: String?
-        if let artwork = tags.artwork, let fingerprint {
-            let tagger = MediaTagger(store: store, http: .shared)
-            let cover = MediaTagger.normalizedCover(artwork).map { DownloadArtwork(data: $0, mime: "image/jpeg") }
-            artworkPath = tagger.persistArtwork(sourceUrl: "import:\(fingerprint)", artwork: cover)
+    /// Copies one file to a unique staging URL, hashing the bytes as they are written. A source that
+    /// changed during the copy or a short/partial destination never becomes a library row.
+    private nonisolated static func copyToStaging(
+        source: URL,
+        destination: URL,
+        expectedSize: Int64,
+        progress: @escaping @Sendable (Int64) async -> Void
+    ) async throws -> String {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard fileManager.createFile(atPath: destination.path(percentEncoded: false), contents: nil) else {
+            throw DownloadError("Couldn't create the import staging file")
         }
-
-        let id = Self.idPrefix + (fingerprint ?? UUID().uuidString)
-        let stem = (name as NSString).deletingPathExtension
-        let record = SavedTrackRecord(
-            videoId: id,
-            title: tags.title ?? (stem.isBlank ? name : stem),
-            artist: tags.artist ?? "Unknown Artist",
-            artworkPath: artworkPath,
-            durationText: tags.durationSeconds.map { DurationText.format(seconds: Int($0)) },
-            albumName: tags.album,
-            path: path,
-            dateAddedSeconds: Int64(Date().timeIntervalSince1970),
-            origin: .imported
-        )
-        library.rememberImported(record)
-        if let song = library.song(for: id) {
-            result.imported.append(song)
+        do {
+            let input = try FileHandle(forReadingFrom: source)
+            let output = try FileHandle(forWritingTo: destination)
+            defer { try? input.close(); try? output.close() }
+            var hasher = SHA256()
+            var copied: Int64 = 0
+            while true {
+                try Task.checkCancellation()
+                guard let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty else { break }
+                try output.write(contentsOf: chunk)
+                hasher.update(data: chunk)
+                copied += Int64(chunk.count)
+                await progress(copied)
+            }
+            try Task.checkCancellation()
+            try output.synchronize()
+            guard copied == expectedSize, DownloadStore.fileSize(destination) == copied else {
+                throw DownloadError("The file changed while it was being imported")
+            }
+            return hasher.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
         }
     }
 

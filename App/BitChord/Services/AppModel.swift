@@ -142,6 +142,7 @@ final class AppModel {
         manager.localPlaylist = { SourceManifestFiles.standard.playlistText(for: $0) }
         return manager
     }()
+    @ObservationIgnored private(set) lazy var downloadBackground = DownloadBackgroundCoordinator(manager: downloads)
 
     /// What is saved on this device (downloads and Files imports). Opened on first use: the
     /// first track that needs to know whether it is saved.
@@ -516,6 +517,7 @@ final class AppModel {
             // Downloads re-attach to their background session soon after launch, off the first frame.
             try? await Task.sleep(for: .seconds(2))
             _ = self.downloads
+            self.downloadBackground.startObserving()
         }
         Task.detached(priority: .utility) { [streamResolver] in
             await streamResolver.prewarm()
@@ -546,7 +548,11 @@ final class AppModel {
             // Held open until the list is on disk: the process may be suspended a moment from now.
             let token = UIApplication.shared.beginBackgroundTask(withName: "offline-backup")
             Task {
-                await offlineBackup.flush()
+                do {
+                    try await offlineBackup.flush()
+                } catch {
+                    DebugLog.w("OfflineBackup", "could not save offline backup before suspension", error: error)
+                }
                 UIApplication.shared.endBackgroundTask(token)
             }
             didEnterBackground()

@@ -306,6 +306,7 @@ final class ReplayPosterShareTests: XCTestCase {
         await model.render()
         await model.save()
         XCTAssertFalse(model.saved)
+        XCTAssertTrue(model.saveFailed)
         XCTAssertTrue(model.canSave)
     }
 

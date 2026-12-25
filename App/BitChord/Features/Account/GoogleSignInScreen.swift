@@ -42,7 +42,10 @@ struct GoogleSignInScreen: View {
         // Both ends of one pair: whatever takes the screen off and back on (a tab switch) must not
         // leave the page stopped.
         .onAppear { session.controller.resume() }
-        .onDisappear { session.controller.tearDown() }
+        .onDisappear {
+            session.cancelConfirmation()
+            session.controller.tearDown()
+        }
     }
 
     /// Android's row: close, the title with the hint under it, and the confirm button on the end.
@@ -64,7 +67,13 @@ struct GoogleSignInScreen: View {
                     .font(AppTheme.Typeface.title)
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
-                if session.pageReady {
+                if session.loadFailed {
+                    Text(L10n.loginFailed)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("signIn.loadError")
+                } else if session.pageReady {
                     Text(session.captureFailed ? L10n.profileUnavailable : L10n.switchProfileHint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -110,11 +119,17 @@ final class GoogleSignInModel {
     private(set) var pageReady = false
     private(set) var confirming = false
     private(set) var captureFailed = false
+    private(set) var loadFailed = false
     private var started = false
+    private var confirmationGeneration = 0
 
     init(controller: YouTubeLoginWebController? = nil) {
         self.controller = controller ?? YouTubeLoginWebController(mode: .signIn)
-        self.controller.onPageReadyChange = { [weak self] ready in self?.pageReady = ready }
+        self.controller.onPageReadyChange = { [weak self] ready in
+            self?.pageReady = ready
+            if ready { self?.loadFailed = false }
+        }
+        self.controller.onLoadFailure = { [weak self] in self?.loadFailed = true }
     }
 
     /// Clears the browser's Google cookies (never visiting Google's logout, which would sign a
@@ -133,18 +148,27 @@ final class GoogleSignInModel {
     func confirm(capture: (() async -> Result<CapturedSession, WebSessionCaptureFailure>)? = nil,
                  accept: (CapturedSession) async -> Bool) async -> Bool {
         guard !confirming else { return false }
+        confirmationGeneration += 1
+        let generation = confirmationGeneration
         captureFailed = false
         confirming = true
-        defer { confirming = false }
+        defer { if generation == confirmationGeneration { confirming = false } }
         let outcome: Result<CapturedSession, WebSessionCaptureFailure>
         if let capture { outcome = await capture() } else { outcome = await controller.capture() }
+        guard generation == confirmationGeneration else { return false }
         guard case .success(let captured) = outcome else {
             captureFailed = true
             return false
         }
         let accepted = await accept(captured)
+        guard generation == confirmationGeneration else { return false }
         if !accepted { captureFailed = true }
         return accepted
+    }
+
+    func cancelConfirmation() {
+        confirmationGeneration += 1
+        confirming = false
     }
 
     /// Where a finished sign-in lands: the Library tab (MainActivity's `selectedTab = 2`).

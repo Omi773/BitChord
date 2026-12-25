@@ -27,13 +27,14 @@ private let uploadLog = Logger(subsystem: "com.music.bitchord", category: "Netwo
 /// Copies local audio files to the configured WebDAV server.
 public actor WebDavUploads {
     /// What one track in the batch is doing.
-    public enum TrackState: Sendable {
+    public enum TrackState: Sendable, Equatable {
         case queued
         /// Uploading, with the fraction done when the length is known.
         case running(Double?)
         case done
         case failed(String)
         case skipped
+        case cancelled
     }
 
     public enum Choice: Sendable {
@@ -93,11 +94,13 @@ public actor WebDavUploads {
         public var uploaded: Int
         public var skipped: Int
         public var failed: Int
+        public var cancelled: Bool
 
-        public init(uploaded: Int, skipped: Int, failed: Int) {
+        public init(uploaded: Int, skipped: Int, failed: Int, cancelled: Bool = false) {
             self.uploaded = uploaded
             self.skipped = skipped
             self.failed = failed
+            self.cancelled = cancelled
         }
 
         public var total: Int { uploaded + skipped + failed }
@@ -176,6 +179,7 @@ public actor WebDavUploads {
             uploadLog.error("WebDAV upload with no server configured")
             return Summary(uploaded: 0, skipped: 0, failed: items.count)
         }
+        if Task.isCancelled { return Summary(uploaded: 0, skipped: 0, failed: 0, cancelled: true) }
         let queue = items.filter { Self.isUploadable($0) }
         // Fresh state for the tracks about to run; anything left over from
         // an earlier batch for them is stale.
@@ -187,24 +191,40 @@ public actor WebDavUploads {
         var uploaded = 0
         var skipped = 0
         var failed = 0
+        var cancelled = false
         var standing: Resolution?
         // Names claimed by this batch, so two locals with the same title
         // don't both aim at one target.
         var taken = Set<String>()
 
         for (index, item) in queue.enumerated() {
+            guard !Task.isCancelled else {
+                cancelled = true
+                break
+            }
             set(item.id, state: .queued)
             let remaining = queue.count - index - 1
             await notifier?.uploadProgress(title: item.title, body: item.artist, fraction: nil)
             let outcome: Outcome
             do {
+                try Task.checkCancellation()
                 outcome = try await uploadOne(item, root: root, taken: &taken, remaining: remaining) { request in
                     if let standing { return standing }
                     let answer = await onConflict(request)
                     if answer.applyToAll { standing = answer }
                     return answer
                 }
+                try Task.checkCancellation()
+            } catch is CancellationError {
+                set(item.id, state: .cancelled)
+                cancelled = true
+                break
             } catch {
+                if Task.isCancelled {
+                    set(item.id, state: .cancelled)
+                    cancelled = true
+                    break
+                }
                 set(item.id, state: .failed(errorMessage(for: error)))
                 failed += 1
                 continue
@@ -218,8 +238,10 @@ public actor WebDavUploads {
                 skipped += 1
             }
         }
-        let summary = Summary(uploaded: uploaded, skipped: skipped, failed: failed)
-        await notifier?.uploadFinished(summary: summary, title: queue.first?.title)
+        let summary = Summary(uploaded: uploaded, skipped: skipped, failed: failed, cancelled: cancelled || Task.isCancelled)
+        if !summary.cancelled {
+            await notifier?.uploadFinished(summary: summary, title: queue.first?.title)
+        }
         return summary
     }
 
@@ -232,6 +254,7 @@ public actor WebDavUploads {
         remaining: Int,
         resolve: (ConflictRequest) async -> Resolution
     ) async throws -> Outcome {
+        try Task.checkCancellation()
         let ext = item.fileExtension.isEmpty ? "mp3" : item.fileExtension
         guard FileManager.default.isReadableFile(atPath: item.fileURL.path(percentEncoded: false)) else {
             throw WebDavError("Could not read this file")
@@ -249,8 +272,11 @@ public actor WebDavUploads {
         // keeps `If-None-Match`, so a race after the check below 412s
         // instead of clobbering.
         var overwrite = false
+        try Task.checkCancellation()
         if try await client.exists(fileUrl: target, credentials: credentials) {
-            switch await resolve(ConflictRequest(item: item, fileName: fileName, remaining: remaining)).choice {
+            let resolution = await resolve(ConflictRequest(item: item, fileName: fileName, remaining: remaining))
+            try Task.checkCancellation()
+            switch resolution.choice {
             case .skip:
                 return .skipped
             case .overwrite:
@@ -260,6 +286,7 @@ public actor WebDavUploads {
                 // candidate — the batch set above only knows about itself.
                 var attempts = 0
                 while attempts < 25 {
+                    try Task.checkCancellation()
                     attempts += 1
                     taken.insert(fileName.lowercased())
                     fileName = WebDavClient.resolveNumberedName(
@@ -275,22 +302,26 @@ public actor WebDavUploads {
             }
         }
         let id = item.id
-        switch try await client.putFile(
+        let total = (try? FileManager.default.attributesOfItem(atPath: item.fileURL.path(percentEncoded: false))[.size] as? NSNumber)?.int64Value
+        let result = try await client.putFile(
             targetUrl: target,
             fileURL: item.fileURL,
             mimeType: RemoteMimeTypes.mimeType(forExtension: ext),
             credentials: credentials,
             overwrite: overwrite,
             onProgress: { written in
-                Task { await self.progress(itemId: id, written: written, total: nil) }
+                Task { await self.progress(itemId: id, written: written, total: total) }
             }
-        ) {
+        )
+        try Task.checkCancellation()
+        switch result {
         case .alreadyExists:
             // Lost a race with something else writing the same name after
             // the check above. The bytes on the server aren't ours, so this
             // is a skip rather than a success.
             return .skipped
         case .uploaded:
+            if let total, total > 0 { progress(itemId: id, written: total, total: total) }
             return .uploaded
         }
     }
@@ -299,7 +330,7 @@ public actor WebDavUploads {
         // A trailing progress callback can land after the track already
         // finished (it hops through a Task); terminal states win.
         switch active[itemId] {
-        case .done, .failed, .skipped: return
+        case .done, .failed, .skipped, .cancelled: return
         default: break
         }
         if let total, total > 0 {

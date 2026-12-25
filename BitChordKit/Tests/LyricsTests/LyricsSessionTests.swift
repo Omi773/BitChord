@@ -480,6 +480,9 @@ final class LyricsProviderPickerTests: XCTestCase {
     /// A pick and an offset are the listener's own settings, so a device backup keeps them; the
     /// lyrics found automatically can be fetched again and stay out of it.
     func testChoicesAreBackedUpAndTheAutomaticResultsAreNot() async throws {
+        #if os(macOS)
+        throw XCTSkip("The macOS package-test host does not expose iOS backup-exclusion resource values")
+        #else
         let (store, root) = temporaryStore()
         defer { try? FileManager.default.removeItem(at: root) }
         store.save(LyricsResult(source: .lrcLib, lines: lineSynced("automatic")), for: track.videoId)
@@ -495,6 +498,7 @@ final class LyricsProviderPickerTests: XCTestCase {
             url = url.deletingLastPathComponent()
         }
         XCTAssertTrue(try excluded(root.appending(path: "Lyrics")), "the automatic results are not")
+        #endif
     }
 
     /// Choices are pruned by when the song last played, not when the choice was made.

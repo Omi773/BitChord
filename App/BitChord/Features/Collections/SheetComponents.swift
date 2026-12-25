@@ -136,7 +136,7 @@ struct SheetPanelHeader: View {
         HStack(spacing: 4) {
             if let onBack {
                 Button(action: onBack) {
-                    Image(systemName: "chevron.backward")
+                    Image(systemName: AppSymbol.back)
                         .font(.system(size: 18, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -209,9 +209,10 @@ struct PillNameField: View {
                 Button {
                     text = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(systemName: AppSymbol.clear)
                         .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.clearName)

@@ -40,6 +40,7 @@ public struct QueueRow: Hashable, Sendable, Identifiable {
 /// The queue as the panel lists it: what's playing, then each section in running order.
 public struct QueueSections: Hashable, Sendable {
     public var nowPlaying: QueueRow?
+    public var pinned: [QueueRow]
     public var user: [QueueRow]
     public var context: [QueueRow]
     public var autoplay: [QueueRow]
@@ -48,8 +49,9 @@ public struct QueueSections: Hashable, Sendable {
 
     public static let empty = QueueSections(nowPlaying: nil, user: [], context: [], autoplay: [], history: [], showHistory: false)
 
-    public init(nowPlaying: QueueRow?, user: [QueueRow], context: [QueueRow], autoplay: [QueueRow], history: [QueueRow] = [], showHistory: Bool = false) {
+    public init(nowPlaying: QueueRow?, pinned: [QueueRow] = [], user: [QueueRow], context: [QueueRow], autoplay: [QueueRow], history: [QueueRow] = [], showHistory: Bool = false) {
         self.nowPlaying = nowPlaying
+        self.pinned = pinned
         self.user = user
         self.context = context
         self.autoplay = autoplay
@@ -83,10 +85,15 @@ public struct QueueSections: Hashable, Sendable {
             }
             return QueueRow(timelineIndex: index, song: song, key: key)
         }
+        var pinned: [QueueRow] = []
         var user: [QueueRow] = []
         var context: [QueueRow] = []
         var autoplay: [QueueRow] = []
         for index in (currentIndex + 1)..<queue.count {
+            if queue[index].queuePinned {
+                pinned.append(row(index, "pinned"))
+                continue
+            }
             switch queue[index].queueTier {
             case .userQueue: user.append(row(index, "user"))
             case .context: context.append(row(index, "context"))
@@ -94,7 +101,7 @@ public struct QueueSections: Hashable, Sendable {
             }
         }
         let history: [QueueRow] = showHistory ? (0..<currentIndex).map { row($0, "history") } : []
-        self.init(nowPlaying: row(currentIndex, "np"), user: user, context: context, autoplay: autoplay, history: history, showHistory: showHistory)
+        self.init(nowPlaying: row(currentIndex, "np"), pinned: pinned, user: user, context: context, autoplay: autoplay, history: history, showHistory: showHistory)
     }
 
     public subscript(section: QueueSection) -> [QueueRow] {
@@ -119,7 +126,7 @@ public struct QueueSections: Hashable, Sendable {
     }
 
     /// Whether the "Clear" button shows: only while there is a user queue to clear.
-    public var canClearUserQueue: Bool { !user.isEmpty }
+    public var canClearUserQueue: Bool { !user.isEmpty || pinned.contains { $0.song.queueTier == .userQueue } }
 
     /// Whether the AutoPlay heading shows: while AutoPlay is on (with its "nothing yet" message when
     /// empty), and while any of its tracks are still queued after it has been turned off.

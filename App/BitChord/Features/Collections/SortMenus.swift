@@ -52,7 +52,7 @@ struct SongSortButton: View {
             Haptics.shared.play(.tap)
             open = true
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
+            Image(systemName: AppSymbol.sort)
         }
         .accessibilityLabel(L10n.sortSongs)
         .accessibilityIdentifier("detail.sort")
@@ -136,7 +136,7 @@ struct LibrarySortButton: View {
                 }
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
+            Image(systemName: AppSymbol.sort)
         }
         .accessibilityLabel(L10n.sortLibrary)
         .accessibilityIdentifier("library.sort")

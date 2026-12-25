@@ -1,4 +1,5 @@
 import BitChordCore
+import NetworkLibrary
 import SwiftUI
 
 /// An SMB share or a WebDAV server as a library: ports LocalMusicScreen.kt as MainActivity.kt placed
@@ -32,10 +33,17 @@ struct NetworkLibraryScreen: View {
         .task(id: reloadKey(service: service, context: context)) {
             // A failure is the old settings' answer; a list stays up while it is refreshed.
             if case .error = listing { listing = .loading }
-            let answer = await service.listNetworkLibrary(kind)
-            // Superseded by newer settings: this answer is theirs to replace, not to overwrite.
-            guard !Task.isCancelled else { return }
-            listing = answer
+            do {
+                let answer = try await service.listNetworkLibrary(kind)
+                // Superseded by newer settings: this answer is theirs to replace, not to overwrite.
+                guard !Task.isCancelled else { return }
+                listing = answer
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                listing = .error(RemoteListing.message(for: error))
+            }
         }
         // A container: without this the screen identifier lands on every child and hides theirs.
         .accessibilityElement(children: .contain)

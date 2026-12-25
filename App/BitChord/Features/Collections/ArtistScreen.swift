@@ -125,10 +125,10 @@ struct ArtistScreen: View {
     private func statsRow(page: DetailPage, palette: ArtworkPalette) -> some View {
         HStack(spacing: 8) {
             if let subscribers = page.subscriberCountText {
-                StatChip(symbol: "person.fill", text: L10n.subscribers(DetailText.leadingNumber(subscribers)), palette: palette)
+                StatChip(symbol: AppSymbol.person, text: L10n.subscribers(DetailText.leadingNumber(subscribers)), palette: palette)
             }
             if let listeners = page.monthlyListenerCount {
-                StatChip(symbol: "waveform", text: L10n.monthlyListeners(DetailText.leadingNumber(listeners)), palette: palette)
+                StatChip(symbol: AppSymbol.waveform, text: L10n.monthlyListeners(DetailText.leadingNumber(listeners)), palette: palette)
             }
         }
         .frame(maxWidth: .infinity)

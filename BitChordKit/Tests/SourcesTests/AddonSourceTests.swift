@@ -151,6 +151,12 @@ final class AddonSourceTests: XCTestCase {
         XCTAssertEqual(health, .ok(detail: "Test Addon v2.1.0"))
     }
 
+    func testManifestDiscoveryUsesTheShortTimeout() async {
+        server.route("/manifest.json", manifest())
+        _ = await source().health()
+        XCTAssertEqual(server.requests(to: "/manifest.json").first?.timeoutInterval, AddonClient.manifestTimeout)
+    }
+
     /// The string Android 1.8 sends, so an add-on's allow-list needs no change for this app.
     func testAnAddonIsSentAndroidsUserAgent() async {
         server.route("/manifest.json", manifest())
@@ -316,6 +322,32 @@ final class AddonSourceTests: XCTestCase {
         server.route("/search", .json(#"{"tracks":[]}"#))
         _ = try await source().search("x", limit: 5)
         XCTAssertEqual(server.query("quality", of: "/search"), "LOSSLESS")
+    }
+
+    func testMissingManifestIsRememberedSoSearchDoesNotWaitOnItAgain() async throws {
+        server.route("/search", .json(#"{"tracks":[]}"#))
+        let addon = source()
+
+        _ = try await addon.search("first", limit: 5)
+        _ = try await addon.search("second", limit: 5)
+
+        XCTAssertEqual(server.requests(to: "/manifest.json").count, 1)
+        XCTAssertEqual(server.requests(to: "/search").count, 2)
+    }
+
+    func testStreamUsesLosslessFileMetadataFromItsSearchRowWhenMissingFromStreamReply() async throws {
+        server.route("/manifest.json", manifest())
+        server.route("/search", .json(#"{"tracks":[{"id":"t1","title":"S","artist":"A","format":"flac","codec":"flac","sampleRate":"96000","bitDepth":24,"bitrate":2300000,"audioQuality":"LOSSLESS"}]}"#))
+        server.route("/stream/t1", .json(#"{"url":"https://cdn.test/t1"}"#))
+        let addon = source()
+        _ = try await addon.search("S", limit: 5)
+
+        let stream = try await XCTUnwrapAsync(await addon.stream(trackId: "t1", tier: .lossless))
+        XCTAssertEqual(stream.format.codec, "flac")
+        XCTAssertEqual(stream.format.sampleRateHz, 96_000)
+        XCTAssertEqual(stream.format.bitDepth, 24)
+        XCTAssertEqual(stream.format.kbps, 2_300)
+        XCTAssertEqual(stream.format.isLossless, true)
     }
 
     /// A capped request must not land on the add-on's Hi-Res option just because "96" is in its

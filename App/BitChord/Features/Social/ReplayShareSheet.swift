@@ -37,6 +37,7 @@ final class ReplayShareModel {
     private(set) var failed = false
     private(set) var saved = false
     private(set) var saving = false
+    private(set) var saveFailed = false
 
     @ObservationIgnored private let draw: () async -> UIImage?
     @ObservationIgnored private let saver: ReplayPhotoSaver
@@ -61,7 +62,9 @@ final class ReplayShareModel {
     func save() async {
         guard let poster, canSave else { return }
         saving = true
+        saveFailed = false
         saved = await saver(poster)
+        saveFailed = !saved
         saving = false
     }
 }
@@ -94,7 +97,7 @@ struct ReplayShareSheet: View {
 
             HStack(spacing: 12) {
                 ShareActionButton(title: model.saved ? L10n.saved : L10n.save,
-                                  symbol: model.saved ? "checkmark" : "square.and.arrow.down",
+                                  symbol: model.saved ? AppSymbol.check : "square.and.arrow.down",
                                   accent: false, enabled: model.canSave) {
                     Task { await model.save() }
                 }
@@ -102,15 +105,23 @@ struct ReplayShareSheet: View {
                 if let poster = model.poster {
                     ShareLink(item: Image(uiImage: poster),
                               preview: SharePreview(L10n.shareYourReplay, image: Image(uiImage: poster))) {
-                        ShareActionLabel(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: true)
+                        ShareActionLabel(title: L10n.share, symbol: AppSymbol.share, accent: true, enabled: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("replayShare.share")
                 } else {
-                    ShareActionButton(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: false) {}
+                    ShareActionButton(title: L10n.share, symbol: AppSymbol.share, accent: true, enabled: false) {}
                 }
             }
             .padding(.top, 22)
+            if model.saveFailed {
+                Text(L10n.failed)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .accessibilityIdentifier("replayShare.saveError")
+                    .padding(.top, 8)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 28)

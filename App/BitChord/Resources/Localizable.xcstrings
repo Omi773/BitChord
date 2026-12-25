@@ -110942,6 +110942,158 @@
           }
         }
       }
+    },
+    "addon_details" : {
+      "comment" : "Disclosure label for an add-on manifest and latest connection details.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Add-on details" } } }
+    },
+    "addon_version" : {
+      "comment" : "Label for the version declared by an add-on manifest.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Version" } } }
+    },
+    "addon_capabilities" : {
+      "comment" : "Label for search and stream resources declared by an add-on manifest.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Capabilities" } } }
+    },
+    "addon_capabilities_undeclared" : {
+      "comment" : "Shown when an add-on manifest does not declare a capability.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Not declared" } } }
+    },
+    "addon_capability_declared" : {
+      "comment" : "Shown when an add-on manifest declares a capability.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Declared" } } }
+    },
+    "addon_connection" : {
+      "comment" : "Label for the latest connection check result of an add-on.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Connection" } } }
+    },
+    "addon_search" : {
+      "comment" : "An add-on's searchable catalogue capability.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Search" } } }
+    },
+    "addon_stream" : {
+      "comment" : "An add-on's stream resolution capability.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Stream" } } }
+    },
+    "refresh_addon_manifest" : {
+      "comment" : "Button that fetches a configured add-on's latest manifest and connection result.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh manifest" } } }
+    },
+    "library_filter_all" : {
+      "comment" : "Library filter chip showing all collection categories.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All" } } }
+    },
+    "library_filter_empty" : {
+      "comment" : "Empty state shown when no library items match the selected category and search query.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No library items match" } } }
+    },
+    "move_down_in_queue" : {
+      "comment" : "VoiceOver action to move an upcoming queue track one position down.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Move down" } } }
+    },
+    "move_up_in_queue" : {
+      "comment" : "VoiceOver action to move an upcoming queue track one position up.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Move up" } } }
+    },
+    "search_lyrics" : {
+      "comment" : "Search control and field placeholder for the current song's lyrics.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Search lyrics" } } }
+    },
+    "no_lyrics_search_results" : {
+      "comment" : "Empty state when the current song's lyrics have no matching lines.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No lyrics match this search" } } }
+    },
+    "favorite_lyrics" : {
+      "comment" : "Library section containing saved lyric lines.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Favorite lyrics" } } }
+    },
+    "save_favorite_lyric" : {
+      "comment" : "Button that saves the currently focused lyric line.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Save lyric line" } } }
+    },
+    "remove_favorite_lyric" : {
+      "comment" : "Button that removes a saved lyric line.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove saved lyric line" } } }
+    },
+    "listening_insights" : {
+      "comment" : "Title and Library destination for a local playback listening summary.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Listening insights" } } }
+    },
+    "total_listening_time" : {
+      "comment" : "Heading above total locally recorded listening duration.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Total listening time" } } }
+    },
+    "top_tracks" : {
+      "comment" : "Ranked list of the listener's most-heard tracks.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Top tracks" } } }
+    },
+    "top_artists" : {
+      "comment" : "Ranked list of the listener's most-heard artists.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Top artists" } } }
+    },
+    "insights_empty_title" : {
+      "comment" : "Empty state title when there is no local playback data for the selected period.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No listening data yet" } } }
+    },
+    "insights_empty_description" : {
+      "comment" : "Empty state explanation when there is no local playback data for the selected period.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Play music to see listening insights here." } } }
+    },
+    "undo_queue_clear" : {
+      "comment" : "Queue panel action to restore tracks that were just cleared from the user queue.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Undo" } } }
+    },
+    "open_queue_source" : {
+      "comment" : "Accessibility hint for an available source label in an upcoming queue row.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open source" } } }
+    },
+    "daily_listening" : {
+      "comment" : "Heading for the calendar of daily listening time in Listening Insights.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Daily listening" } } }
+    },
+    "previous_month" : {
+      "comment" : "Accessibility label for moving the Listening Insights calendar to the previous month.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Previous month" } } }
+    },
+    "next_month" : {
+      "comment" : "Accessibility label for moving the Listening Insights calendar to the next month.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Next month" } } }
+    },
+    "no_daily_listening" : {
+      "comment" : "Empty state for a selected calendar day with no local listening data.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No listening data for this day" } } }
+    },
+    "upcoming_queue_duration" : {
+      "comment" : "Queue panel label before the combined duration of upcoming tracks.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remaining" } } }
+    },
+    "pinned_queue" : {
+      "comment" : "Queue panel heading for upcoming pinned tracks.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Pinned" } } }
+    },
+    "pin_queue_track" : {
+      "comment" : "Action to pin an upcoming track ahead of unpinned tracks in the queue.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Pin in queue" } } }
+    },
+    "unpin_queue_track" : {
+      "comment" : "Action to remove a track's pin in the upcoming queue.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Unpin from queue" } } }
+    },
+    "saved_queues" : {
+      "comment" : "Title of the screen containing local reusable queues.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Saved queues" } } }
+    },
+    "save_queue" : {
+      "comment" : "Button and prompt title for saving the current and upcoming tracks as a reusable queue.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Save queue" } } }
+    },
+    "saved_queues_empty_title" : {
+      "comment" : "Empty state title when no reusable queues have been saved.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No saved queues" } } }
+    },
+    "saved_queues_empty_description" : {
+      "comment" : "Empty state description when no reusable queues have been saved.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Save the current and upcoming tracks to play them again later." } } }
     }
   },
   "version" : "1.0"

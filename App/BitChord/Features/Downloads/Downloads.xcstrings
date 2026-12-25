@@ -16,6 +16,30 @@
     "no_downloaded_tracks" : {
       "comment" : "The Downloads folder with nothing in it. Android hard-coded this in MainViewModel's openDetail (\"No downloaded tracks\").",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No downloaded tracks" } } }
+    },
+    "import_cancelled" : {
+      "comment" : "Notice after a Files import is cancelled; completed files remain imported.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Import cancelled. Completed files were kept." } } }
+    },
+    "import_progress_copying" : {
+      "comment" : "Progress card while copying one local audio file; arguments are file name, current file number and total files.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Importing %1$@ · %2$d of %3$d" } } }
+    },
+    "import_progress_preparing" : {
+      "comment" : "Progress card while preparing a Files import before a file is being copied.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Preparing import…" } } }
+    },
+    "import_progress_scanning" : {
+      "comment" : "Progress card while scanning a selected folder for audio files.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scanning %@" } } }
+    },
+    "upload_cancelled" : {
+      "comment" : "Notice after a WebDAV upload batch is cancelled.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Upload cancelled" } } }
+    },
+    "upload_progress" : {
+      "comment" : "Progress card while uploading one audio file to WebDAV.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Uploading %@" } } }
     }
   },
   "version" : "1.0"

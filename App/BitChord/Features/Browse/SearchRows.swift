@@ -82,7 +82,7 @@ struct SuggestionRow: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary)
                 .flipsForRightToLeftLayoutDirection(true)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -236,7 +236,7 @@ struct RecentSearchRow: View {
                 .overlay {
                     if isCurrent {
                         RoundedRectangle(cornerRadius: AppTheme.artCorner, style: .continuous).fill(.black.opacity(0.35))
-                        Image(systemName: "waveform")
+                        Image(systemName: AppSymbol.waveform)
                             .foregroundStyle(.white)
                             .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
                     }

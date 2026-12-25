@@ -122,7 +122,7 @@ struct LyricsShareSheet: View {
 
             HStack(spacing: 12) {
                 ShareActionButton(title: model.saveLabel,
-                                  symbol: model.saved ? "checkmark" : "square.and.arrow.down",
+                                  symbol: model.saved ? AppSymbol.check : "square.and.arrow.down",
                                   accent: false, enabled: model.canSave) {
                     Haptics.shared.play(.tap)
                     Task { await model.save() }
@@ -131,12 +131,12 @@ struct LyricsShareSheet: View {
                 if let card = model.card {
                     ShareLink(item: Image(uiImage: card),
                               preview: SharePreview(L10n.shareYourLyrics, image: Image(uiImage: card))) {
-                        ShareActionLabel(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: true)
+                        ShareActionLabel(title: L10n.share, symbol: AppSymbol.share, accent: true, enabled: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("lyricsShare.share")
                 } else {
-                    ShareActionButton(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: false) {}
+                    ShareActionButton(title: L10n.share, symbol: AppSymbol.share, accent: true, enabled: false) {}
                 }
             }
             .padding(.top, 22)

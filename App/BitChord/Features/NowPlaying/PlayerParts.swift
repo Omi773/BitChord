@@ -5,8 +5,8 @@ import PlaybackQueue
 import SwiftUI
 import UIKit
 
-// The pieces both layouts of the player share: the "Playing from" strip, the credits with the like
-// and menu discs, the menu itself, and the deck of controls under the artwork.
+// The pieces both layouts of the player share: the "Playing from" strip, the credits with the Like
+// and More controls, the menu itself, and the deck of controls under the artwork.
 
 // MARK: - Caption
 
@@ -73,7 +73,7 @@ enum PlayerPlaybackOrigin {
             router.nowPlaying.close()
             router.open(.listenTogether)
         } else if song.playbackSourceType == .queue {
-            withAnimation(NowPlayingMotion.collapse) { model.panes.openQueue() }
+            withAnimation(NowPlayingMotion.collapse(reduceMotion: model.reduceMotion)) { model.panes.openQueue() }
         } else if let source = player.playingFromSource {
             router.openPlaybackSource(source)
         }
@@ -99,17 +99,14 @@ struct PlayerCredits: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: compact ? 0 : 1) {
-                HStack(spacing: 6) {
-                    PlayerMarqueeText(text: song.title, font: compact ? .headline : .title3.weight(.bold), enabled: !compact,
-                                onOverflowChange: { titleOverflowing = $0 })
-                        .accessibilityIdentifier("nowPlaying.title")
-                    if song.isExplicit == true {
-                        Image(systemName: AppSymbol.explicit)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.8))
-                            .accessibilityHidden(true)
-                    }
-                }
+                PlayerMarqueeText(
+                    text: song.title,
+                    isExplicit: song.isExplicit == true,
+                    font: compact ? .headline : .title3.weight(.bold),
+                    enabled: !compact,
+                    onOverflowChange: { titleOverflowing = $0 }
+                )
+                .accessibilityIdentifier("nowPlaying.title")
                 .contentShape(Rectangle())
                 .onTapGesture { open(song.albumId) }
                 .accessibilityAddTraits(song.albumId == nil ? [] : .isLink)
@@ -130,7 +127,7 @@ struct PlayerCredits: View {
                     Haptics.shared.play(liked ? .toggleOff : .toggleOn)
                     player.toggleLike(song)
                 } label: {
-                    PlayerCircleGlyph(symbol: liked ? AppSymbol.heartFilled : AppSymbol.heart, active: liked)
+                    PlayerCircleGlyph(symbol: liked ? "star.fill" : "star", active: liked)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(liked ? L10n.removeFromLiked : L10n.like)
@@ -151,7 +148,7 @@ struct PlayerCredits: View {
 
 // MARK: - Menu
 
-/// What the disc beside the credits is, and what pressing it does (Android's `CircleGlyph` in
+/// What the glyph beside the credits is, and what pressing it does (Android's `CircleGlyph` in
 /// NowPlayingScreen.kt, commit 89912638).
 ///
 /// While the lyrics are up the menu glyph becomes the share entry: the same pick mode a long press
@@ -169,7 +166,7 @@ struct PlayerMenuEntry: Equatable {
     }
 
     var action: Action
-    /// What the disc draws.
+    /// What the control draws.
     var symbol: String
     /// What VoiceOver reads, and what the glyph means.
     var label: String
@@ -190,11 +187,11 @@ struct PlayerMenuEntry: Equatable {
     }
 }
 
-/// The disc beside the credits: opens the song's menu with the player's own rows in it (which
-/// recording is playing, the sleep timer, the lyrics offset), as MainActivity's `onOpenMenu` does
-/// with `menuFromPlayer` — and, while the lyrics are up, the way into and out of the pick mode.
+/// The More glyph beside the credits: opens the song's actions in a native system menu, and, while
+/// the lyrics are up, becomes the way into and out of the pick mode.
 struct PlayerMenuButton: View {
     let model: NowPlayingModel
+    @Environment(PlayerController.self) private var player
     @Environment(LyricsShareController.self) private var share: LyricsShareController?
 
     /// Android's `lyricsShareGlyphVisible`: the page has to be the lyrics, there has to be a card
@@ -210,23 +207,26 @@ struct PlayerMenuButton: View {
                               picking: share?.picking ?? false)
     }
 
+    @ViewBuilder
     var body: some View {
         let entry = self.entry
-        Button {
-            Haptics.shared.play(entry.haptic)
-            switch entry.action {
-            case .menu: model.sheet = .songActions
-            case .startPick: share?.beginPicking()
-            case .cancelPick: share?.cancel()
+        if entry.action == .menu, let song = player.currentSong {
+            PlayerSongActionsMenu(song: song, model: model, symbol: entry.symbol, accessibilityLabel: entry.label)
+        } else {
+            Button {
+                Haptics.shared.play(entry.haptic)
+                switch entry.action {
+                case .menu: break
+                case .startPick: share?.beginPicking()
+                case .cancelPick: share?.cancel()
+                }
+            } label: {
+                PlayerPlainGlyph(symbol: entry.symbol)
             }
-        } label: {
-            PlayerCircleGlyph(symbol: entry.symbol)
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.label)
+            .accessibilityIdentifier("nowPlaying.more")
         }
-        .buttonStyle(.plain)
-        // The identifier stays the same handle for the disc wherever it leads; the label is what
-        // says which of the three it is.
-        .accessibilityLabel(entry.label)
-        .accessibilityIdentifier("nowPlaying.more")
     }
 }
 
@@ -254,7 +254,7 @@ struct PlayerDeck: View {
                 PlayerLyricsStatus(session: model.lyrics) { model.sheet = .lyricsProvider }
             } else {
                 PlayerLyricStrip(session: model.lyrics) {
-                    withAnimation(NowPlayingMotion.collapse) { model.panes.openLyrics() }
+                    withAnimation(NowPlayingMotion.collapse(reduceMotion: model.reduceMotion)) { model.panes.openLyrics() }
                 }
             }
             PlayerScrubberView(scrub: model.scrub, loading: player.isSwappingVersion, badge: PlayerQuality.badge(player: player, app: app))
@@ -316,8 +316,8 @@ struct PlayerActions: View {
                 repeatMode: player.repeatMode,
                 autoplayEnabled: player.isAutoplayEnabled,
                 party: model.party,
-                onToggleLyrics: { withAnimation(NowPlayingMotion.collapse) { model.panes.toggleLyrics() } },
-                onToggleQueue: { withAnimation(NowPlayingMotion.collapse) { model.panes.toggleQueue() } },
+                onToggleLyrics: { withAnimation(NowPlayingMotion.collapse(reduceMotion: model.reduceMotion)) { model.panes.toggleLyrics() } },
+                onToggleQueue: { withAnimation(NowPlayingMotion.collapse(reduceMotion: model.reduceMotion)) { model.panes.toggleQueue() } },
                 onToggleShuffle: { player.toggleShuffle() },
                 onCycleRepeat: { player.cycleRepeatMode() },
                 onToggleAutoplay: { player.toggleAutoplay() },
@@ -381,7 +381,19 @@ enum PlayerQuality {
 }
 
 enum NowPlayingMotion {
-    /// The sleeve collapsing into the header and back: one 420 ms curve for both panels.
+    /// The sleeve collapsing into the header and back: one curve for both panels.
     static let collapseDuration = 0.42
     static let collapse = Animation.timingCurve(0.4, 0, 0.2, 1, duration: collapseDuration)
+
+    /// Reduced motion keeps a brief cross-fade/ease but removes the long spatial glide.
+    static func duration(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 0.14 : collapseDuration }
+
+    static func collapse(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: duration(reduceMotion: true)) : collapse
+    }
+
+    /// A gesture release settles quickly and without overshoot when motion is reduced.
+    static func settle(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.82)
+    }
 }

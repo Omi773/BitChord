@@ -421,7 +421,7 @@ public final class DownloadManager {
             if quality.keepsLossless {
                 for ext in Self.losslessExtensions {
                     if let existing = store.existing(name: fileName(for: song, extension: ext)) {
-                        adopt(job, file: existing)
+                        try adopt(job, file: existing)
                         return
                     }
                 }
@@ -435,7 +435,7 @@ public final class DownloadManager {
             // second copy beside it. Not for a lossless or Atmos stream: the name carries no
             // quality, so the file there may be the AAC an earlier download wrote.
             if stream.format.isLossless != true, !stream.format.isDolbyAtmos, let existing = store.existing(name: name) {
-                adopt(job, file: existing)
+                try adopt(job, file: existing)
                 return
             }
             var transfer = TransferCheckpoint(written: 0, stream: stream, reresolved: false)
@@ -517,7 +517,7 @@ public final class DownloadManager {
             try Task.checkCancellation()
             guard isCurrent(original) else { throw CancellationError() }
             let file = try pendingFile.commit()
-            library.remember(asked: song, fetched: song, file: file, downloadFormat: route.downloadFormat, artworkPath: artworkPath)
+            try library.remember(asked: song, fetched: song, file: file, downloadFormat: route.downloadFormat, artworkPath: artworkPath)
             session.done(song.videoId)
             active.removeValue(forKey: song.videoId)
             TrackLog.d("Downloads", "saved \(record.fileName)")
@@ -545,10 +545,10 @@ public final class DownloadManager {
         return "\(name.dropLast(ext.count + 1)) [\(DownloadStore.sanitise(song.videoId))].\(ext)"
     }
 
-    private func adopt(_ job: DownloadJob, file: URL) {
+    private func adopt(_ job: DownloadJob, file: URL) throws {
         DebugLog.d("Downloads", "\(file.lastPathComponent) is already saved; adopting it")
-        library.remember(asked: job.song, fetched: job.song, file: file,
-                         downloadFormat: file.pathExtension.lowercased() == "flac" ? "FLAC" : nil)
+        try library.remember(asked: job.song, fetched: job.song, file: file,
+                             downloadFormat: file.pathExtension.lowercased() == "flac" ? "FLAC" : nil)
         session.done(job.song.videoId)
         active.removeValue(forKey: job.song.videoId)
     }
@@ -618,7 +618,7 @@ public final class DownloadManager {
             progress: { [weak self] done, total in
                 guard total > 0 else { return }
                 let fraction = min(max(Double(done) / Double(total), 0), 1)
-                Task { @MainActor [weak self] in self?.setProgress(job, fraction) }
+                Task { @MainActor [weak self] in self?.setProgress(job, fraction, bytesCompleted: done, bytesTotal: total) }
             },
             checkpoint: { [weak self] checkpoint in await self?.saveCheckpoint(job, checkpoint) },
             reresolve: { try await resolver.resolveStream(for: song, request: .download(quality)) },
@@ -628,15 +628,17 @@ public final class DownloadManager {
 
     private var allowsMeteredRequests: Bool { !settings.wifiOnlyDownloads }
 
-    private func setProgress(_ job: DownloadJob, _ fraction: Double) {
+    private func setProgress(_ job: DownloadJob, _ fraction: Double, bytesCompleted: Int64? = nil, bytesTotal: Int64? = nil) {
         let id = job.song.videoId
         guard isCurrent(job) else { return }
-        // Several tracks post progress a few times a second each; a row only needs to move when
-        // the change is visible.
-        if let last = lastProgress[id], fraction < 1, fraction - last < 0.005, fraction >= last { return }
+        // Several tracks post progress a few times a second each. Keep visible updates responsive
+        // without publishing every tiny fraction or byte range.
+        if let last = lastProgress[id], fraction < 1, fraction >= last,
+           fraction - last < 0.005,
+           bytesCompleted.map({ $0 - (session.item(id)?.bytesCompleted ?? 0) < 512 * 1024 }) ?? true { return }
         lastProgress[id] = fraction
         active[id] = .running(fraction: fraction)
-        session.running(id, fraction: fraction)
+        session.running(id, fraction: fraction, bytesCompleted: bytesCompleted, bytesTotal: bytesTotal)
     }
 
     private func saveCheckpoint(_ job: DownloadJob, _ checkpoint: TransferCheckpoint) {

@@ -202,12 +202,64 @@ final class OfflineBackupTests: XCTestCase {
         let file = directory.appending(path: "offline-backup.json")
         let first = OfflineBackup(cache: cache, file: file)
         first.note([song("relaunch001")])
-        await first.flush()
+        try await first.flush()
         await fill(cache, .youtube(videoId: "relaunch001"))
 
         let relaunched = OfflineBackup(cache: cache, file: file)
         let listed = await relaunched.songs(kindOfConfig: { _ in nil })
         XCTAssertEqual(listed.map(\.title), ["Title relaunch001"], "titles come back with the tracks")
+    }
+
+    func testUnreadableBackupIsPreservedAndLoadedAgainAfterAccessReturns() async throws {
+        let directory = makeTemporaryDirectory(self)
+        let cache = try makeTestCache(in: directory)
+        let file = directory.appending(path: "offline-backup.json")
+        let original = OfflineBackup(cache: cache, file: file)
+        original.note([song("savedBeforeError")])
+        try await original.flush()
+        let savedBytes = try Data(contentsOf: file)
+
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        let sentinel = file.appending(path: "keep")
+        try Data("keep".utf8).write(to: sentinel)
+
+        let interrupted = OfflineBackup(cache: cache, file: file)
+        interrupted.note([song("addedDuringError")])
+        do {
+            try await interrupted.flush()
+            XCTFail("an unreadable backup must not be replaced by an empty list")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Offline backup"))
+        }
+        XCTAssertEqual(try Data(contentsOf: sentinel), Data("keep".utf8))
+
+        try FileManager.default.removeItem(at: file)
+        try savedBytes.write(to: file)
+        try await interrupted.flush()
+        await fill(cache, .youtube(videoId: "savedBeforeError"))
+        await fill(cache, .youtube(videoId: "addedDuringError"))
+        let reloaded = OfflineBackup(cache: cache, file: file)
+        let listed = await reloaded.songs(kindOfConfig: { _ in nil })
+        XCTAssertEqual(Set(listed.map(\.videoId)), ["savedBeforeError", "addedDuringError"])
+    }
+
+    func testCorruptBackupIsQuarantinedBeforeARecoveredSnapshotIsWritten() async throws {
+        let directory = makeTemporaryDirectory(self)
+        let cache = try makeTestCache(in: directory)
+        let file = directory.appending(path: "offline-backup.json")
+        let corrupt = Data("not json".utf8)
+        try corrupt.write(to: file)
+
+        let backup = OfflineBackup(cache: cache, file: file)
+        backup.note([song("recovered001")])
+        try await backup.flush()
+
+        XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("corrupt")), corrupt)
+        await fill(cache, .youtube(videoId: "recovered001"))
+        let reloaded = OfflineBackup(cache: cache, file: file)
+        let recoveredSongs = await reloaded.songs(kindOfConfig: { _ in nil })
+        XCTAssertEqual(recoveredSongs.map(\.videoId), ["recovered001"])
     }
 
     func testAReadAheadDoesNotOutrankARealPlay() async throws {

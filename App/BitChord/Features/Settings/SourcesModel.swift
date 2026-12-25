@@ -14,6 +14,9 @@ final class SourcesModel {
     let registry: SourceRegistry
     /// Last known reachability per source, filled in as the probes come back.
     private(set) var health: [String: SourceHealth] = [:]
+    /// The latest declared manifest shown in expanded add-on rows.
+    private(set) var addonDetails: [String: AddonHealthDetails] = [:]
+    private(set) var refreshingAddons: Set<String> = []
 
     init(registry: SourceRegistry) {
         self.registry = registry
@@ -27,11 +30,40 @@ final class SourcesModel {
         registry.configs.filter { !$0.kind.isUserAdded }.sorted { $0.kind.rank < $1.kind.rank }
     }
 
-    /// Probes every server-backed source so an addon gets a reachability line (the only feedback
-    /// that a pasted URL was any good) and takes its manifest's own name.
+    /// Probes add-ons and server-backed sources. Add-on results carry their declared manifest for
+    /// expanded rows; the registry handles the remaining source kinds.
     func refreshHealth() async {
-        let results = await registry.refreshHealth()
+        for config in addons where config.kind == .addon {
+            guard let source = registry.instance(config.id) as? AddonSource else { continue }
+            let details = await source.healthDetails()
+            addonDetails[config.id] = details
+            health[config.id] = details.health
+            updateLabelIfNeeded(details.manifest, configID: config.id)
+        }
+        let results = await registry.refreshHealth(includeAddons: false)
         health.merge(results) { _, new in new }
+    }
+
+    /// Re-fetches only the chosen add-on's manifest; the configured address and its position stay
+    /// intact. The result updates both its capability disclosure and connection status.
+    func refreshAddon(_ configID: String) async {
+        guard !refreshingAddons.contains(configID),
+              registry.config(configID)?.kind == .addon,
+              let source = registry.instance(configID) as? AddonSource else { return }
+        refreshingAddons.insert(configID)
+        defer { refreshingAddons.remove(configID) }
+        let details = await source.healthDetails(refreshManifest: true)
+        addonDetails[configID] = details
+        health[configID] = details.health
+        updateLabelIfNeeded(details.manifest, configID: configID)
+    }
+
+    private func updateLabelIfNeeded(_ manifest: AddonManifest?, configID: String) {
+        guard let name = manifest?.displayName.nonBlank,
+              let current = registry.config(configID), name != current.label else { return }
+        var updated = current
+        updated.label = name
+        registry.update(updated)
     }
 
     /// The ceiling in force right now: the only one this screen can speak for.

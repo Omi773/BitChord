@@ -108,7 +108,7 @@ private struct NowPlayingGlyph: View {
     var size: CGFloat = 20
 
     var body: some View {
-        Image(systemName: isPlaying ? "waveform" : "play.fill")
+        Image(systemName: isPlaying ? AppSymbol.waveform : AppSymbol.play)
             .font(.system(size: size * 0.8, weight: .semibold))
             .symbolEffect(.variableColor.iterative, isActive: isPlaying)
             .foregroundStyle(Color.accentColor)
@@ -205,13 +205,13 @@ struct LocalSongRow: View {
     @ViewBuilder
     private var trailing: some View {
         if isDownloaded {
-            Image(systemName: "arrow.down.circle.fill")
+            Image(systemName: AppSymbol.downloaded)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.accentColor)
                 .accessibilityLabel(L10n.downloaded)
         }
         if selected {
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: AppSymbol.selected)
                 .font(.system(size: 18))
                 .foregroundStyle(Color.accentColor)
                 .accessibilityLabel(L10n.selected)
@@ -231,7 +231,7 @@ struct LocalSongRow: View {
             Image(systemName: AppSymbol.more)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 36, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -285,7 +285,7 @@ private struct ArtistAvatar: View {
     var body: some View {
         ZStack {
             Circle().fill(Color.accentColor.opacity(0.18))
-            Image(systemName: "person.fill")
+            Image(systemName: AppSymbol.person)
                 .font(.system(size: glyphSize))
                 .foregroundStyle(Color.accentColor)
             if song?.thumbnailUrl != nil {
@@ -316,7 +316,7 @@ struct LocalArtistRow: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "play.fill")
+            Image(systemName: AppSymbol.play)
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -382,7 +382,7 @@ struct CollectionArtwork: View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Color.secondary.opacity(0.18))
-            Image(systemName: album.playlist ? "music.note.list" : "square.stack.fill")
+            Image(systemName: album.playlist ? AppSymbol.empty : AppSymbol.albumFilled)
                 .font(.system(size: glyphSize))
                 .foregroundStyle(.secondary)
             if let cover = album.thumbnailUrl {
@@ -421,7 +421,7 @@ struct LocalAlbumRow: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: selected ? "checkmark.circle.fill" : "play.fill")
+            Image(systemName: selected ? AppSymbol.selected : AppSymbol.play)
                 .font(.system(size: selected ? 18 : 14))
                 .foregroundStyle(selected ? Color.accentColor : .secondary)
                 .accessibilityLabel(selected ? L10n.selected : "")

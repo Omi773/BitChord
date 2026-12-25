@@ -51,7 +51,7 @@ final class NetworkLibraryLiveTests: XCTestCase {
         XCTAssertEqual(listing.images.map(\.path), ["Album/cover.jpg"])
 
         let repository = SmbRepository(credentials: live.smb, client: client)
-        let songs = await repository.getSongs()
+        let songs = try await repository.getSongs()
         XCTAssertEqual(songs.count, 2)
         let flac = try XCTUnwrap(songs.first { $0.title == "Title" })
         XCTAssertEqual(flac.artist, "Artist")
@@ -104,7 +104,7 @@ final class NetworkLibraryLiveTests: XCTestCase {
         XCTAssertEqual(listing.images.count, 1)
 
         let repository = WebDavRepository(credentials: credentials, client: client)
-        let songs = await repository.getSongs()
+        let songs = try await repository.getSongs()
         XCTAssertEqual(songs.count, 2)
         let flac = try XCTUnwrap(songs.first { $0.title == "Title" })
         let fileUrl = try XCTUnwrap(flac.localUri)

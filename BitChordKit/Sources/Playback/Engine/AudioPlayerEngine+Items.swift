@@ -9,7 +9,14 @@ extension AudioPlayerEngine {
 
     /// Opens `item` on the session deck at `start`. `reason` nil is a retry of the same item
     /// (no announcement, and the retry budget carries over).
-    func openItem(_ item: PlayableItem, at start: TimeInterval, reason: ItemChangeReason?, source: PlayableItem.Source? = nil) {
+    func openItem(
+        _ item: PlayableItem,
+        at start: TimeInterval,
+        reason: ItemChangeReason?,
+        source: PlayableItem.Source? = nil,
+        explicitSeek: Bool = false
+    ) {
+        pendingOpenSeek = nil
         loadGeneration += 1
         let generation = loadGeneration
         // The item's own preload, still opening it (a skip or a track end that came first): the load
@@ -47,9 +54,20 @@ extension AudioPlayerEngine {
                 let entry = try await self.makeEntry(for: item, on: deck, source: source, joined: joined, preciselyTimed: start > 0)
                 guard generation == self.loadGeneration, deck === self.active else { return }
                 let opened = TrackLog.ms(since: opening)
-                var at = start
-                if self.skipSilence, start <= 0.05, let lead = await self.leadingSkipTarget(for: item.id) {
-                    at = lead
+                var silenceSkip: TimeInterval?
+                if !explicitSeek, self.pendingOpenSeek == nil, self.skipSilence, start <= 0.05 {
+                    silenceSkip = await self.leadingSkipTarget(for: item.id)
+                }
+                guard generation == self.loadGeneration, deck === self.active else { return }
+                let pendingSeek = self.pendingOpenSeek
+                self.pendingOpenSeek = nil
+                let didSeek = explicitSeek || pendingSeek != nil
+                let at = pendingSeek ?? (explicitSeek ? start : (silenceSkip ?? start))
+                if didSeek, at > 0, !entry.isPreciselyTimed {
+                    // A seek arrived after this open began. Reopen the resolved asset with precise
+                    // timing rather than briefly starting at the top or reporting the wrong playhead.
+                    self.openItem(item, at: at, reason: nil, explicitSeek: true)
+                    return
                 }
                 PlaybackLog.debug("\(item.id) opened in \(opened)ms (source and tracks); starting at \(at)s", about: item.trackID)
                 guard generation == self.loadGeneration, deck === self.active else { return }
@@ -329,10 +347,12 @@ extension AudioPlayerEngine {
         guard let current = currentItem else {
             upcomingItem = nil
             active.removeQueued()
+            refreshRemoteCommandAvailability()
             return
         }
         let next = delegate?.audioPlayerEngine(self, itemAfter: current)
         upcomingItem = next
+        refreshRemoteCommandAvailability()
         crossfade.onUpcomingChanged(to: next?.id)
         preloadUpcoming()
     }
@@ -456,6 +476,7 @@ extension AudioPlayerEngine {
     func positionTick(_ deck: PlaybackDeck) {
         guard deck === active, let entry = deck.current, entry.item.id == currentItem?.id else { return }
         position = deck.position
+        refreshRemoteCommandAvailability()
         logClockStarted(on: deck)
         if let length = entry.duration, abs(length - duration) > 0.01 {
             duration = length

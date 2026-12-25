@@ -153,7 +153,7 @@ struct DownloadManagerRow: View {
                 if item.progress.settled {
                     RoundedRectangle(cornerRadius: AppTheme.artCorner, style: .continuous)
                         .fill(.black.opacity(0.45))
-                    Image(systemName: failed ? "exclamationmark.circle" : "checkmark.circle")
+                    Image(systemName: failed ? AppSymbol.errorCircle : AppSymbol.successCircle)
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(failed ? Color.red : .white)
                 }
@@ -210,7 +210,7 @@ struct DownloadManagerRow: View {
     @ViewBuilder
     private var action: some View {
         if failed {
-            rowButton(symbol: "arrow.clockwise", label: L10n.retry, identifier: "downloadManager.retry", perform: onRetry)
+            rowButton(symbol: AppSymbol.retry, label: L10n.retry, identifier: "downloadManager.retry", perform: onRetry)
         } else if !item.progress.settled {
             rowButton(symbol: AppSymbol.close, label: L10n.cancel, identifier: "downloadManager.cancel", perform: onCancel)
         } else {
@@ -223,7 +223,7 @@ struct DownloadManagerRow: View {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

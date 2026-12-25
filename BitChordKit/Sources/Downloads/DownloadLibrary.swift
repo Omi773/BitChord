@@ -302,7 +302,8 @@ public final class DownloadLibrary {
             downloadFormat: record.downloadFormat,
             localPath: url.path(percentEncoded: false),
             localDateAddedSeconds: dates.added,
-            localDateModifiedSeconds: dates.modified
+            localDateModifiedSeconds: dates.modified,
+            isExplicit: record.isExplicit
         )
     }
 
@@ -320,12 +321,15 @@ public final class DownloadLibrary {
     /// those differ for a music video swapped for its catalogue track; on iOS the queue saves the
     /// exact row asked for (as Android now does too), but the two-id shape is kept so a resolver
     /// that does swap still files under both.
-    func remember(asked: Song, fetched: Song, file: URL, downloadFormat: String? = nil, artworkPath: String? = nil) {
+    func remember(asked: Song, fetched: Song, file: URL, downloadFormat: String? = nil, artworkPath: String? = nil) throws {
         retryLoad()
         guard let path = store.relativePath(of: file) else {
-            DebugLog.e("Downloads", "refusing to record \(file.lastPathComponent): outside the download folder")
-            return
+            throw DownloadError("The downloaded file is outside the library")
         }
+        guard store.exists(relativePath: path) else { throw DownloadError("The downloaded file is missing") }
+
+        let previousSaved = saved
+        let previousRecords = records
         let ids = [asked.videoId, fetched.videoId]
         let existingAdded = ids.lazy.compactMap { self.records[$0]?.dateAddedSeconds }.first
         let added = resolvedDownloadDates(persistedAddedSeconds: existingAdded,
@@ -343,13 +347,24 @@ public final class DownloadLibrary {
                 artworkPath: artworkPath ?? records[song.videoId]?.artworkPath,
                 durationText: song.durationText,
                 albumName: album,
+                isExplicit: song.isExplicit ?? records[song.videoId]?.isExplicit ?? asked.isExplicit ?? fetched.isExplicit,
                 path: path,
                 downloadFormat: downloadFormat,
                 dateAddedSeconds: added,
                 origin: .download
             )
         }
-        persist()
+        // A failed read means replacing the record could erase tracks that were on disk. Keep this
+        // completed download as pending in memory; retryLoad merges it into the saved record when
+        // access returns. A readable record with a failed write still rolls back below.
+        guard !loadFailed else { return }
+        do {
+            try persistOrThrow()
+        } catch {
+            saved = previousSaved
+            records = previousRecords
+            throw DownloadError("Couldn't save the downloaded track to the library: \(error.localizedDescription)")
+        }
     }
 
     /// Keep a track when a collection containing it is removed, even if it was already saved.
@@ -376,12 +391,29 @@ public final class DownloadLibrary {
         return !loadFailed && !saved.contains { $0.key != videoId && $0.value == path }
     }
 
-    /// Record a file copied in from Files.
-    func rememberImported(_ record: SavedTrackRecord) {
+    /// Record a file copied in from Files. Unlike replaceable downloads, an import is irreplaceable:
+    /// publish the in-memory row only when its file exists and the atomic record write succeeds.
+    func rememberImported(_ record: SavedTrackRecord) throws {
         retryLoad()
+        guard !loadFailed else { throw DownloadError("The library record could not be read") }
+        guard record.origin == .imported, store.exists(relativePath: record.path) else {
+            throw DownloadError("The imported file is missing")
+        }
+
+        let previousPath = saved[record.videoId]
+        let previousRecord = records[record.videoId]
         saved[record.videoId] = record.path
         records[record.videoId] = record
-        persist()
+        do {
+            try store.records.save(
+                Persisted(saved: saved, records: records, collections: collections, individualDownloads: individualDownloads),
+                to: Self.fileName
+            )
+        } catch {
+            if let previousPath { saved[record.videoId] = previousPath } else { saved.removeValue(forKey: record.videoId) }
+            if let previousRecord { records[record.videoId] = previousRecord } else { records.removeValue(forKey: record.videoId) }
+            throw DownloadError("Couldn't save the imported track to the library: \(error.localizedDescription)")
+        }
     }
 
     /// The imported record whose file has these bytes, if any (dedupe on re-import).
@@ -634,10 +666,16 @@ public final class DownloadLibrary {
 
     // MARK: Persistence
 
+    private func persistOrThrow() throws {
+        guard !loadFailed else { throw DownloadError("The library record could not be read") }
+        try store.records.save(Persisted(saved: saved, records: records, collections: collections, individualDownloads: individualDownloads),
+                               to: Self.fileName)
+    }
+
     private func persist() {
         guard !loadFailed else { return }
         do {
-            try store.records.save(Persisted(saved: saved, records: records, collections: collections, individualDownloads: individualDownloads), to: Self.fileName)
+            try persistOrThrow()
         } catch {
             DebugLog.e("Downloads", "could not save the download library", error: error)
         }

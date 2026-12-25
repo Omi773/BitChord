@@ -207,7 +207,7 @@ struct ReplayPage: View {
         }
 
         ReplayHabits(summary: summary, ink: ink)
-        ReplayActionRow(symbol: "square.and.arrow.up", title: L10n.shareMyReplay, ink: ink) {
+        ReplayActionRow(symbol: AppSymbol.share, title: L10n.shareMyReplay, ink: ink) {
             share = ReplayShareRequest(page: nil)
         }
         .accessibilityIdentifier("replay.share")

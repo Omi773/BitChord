@@ -1,4 +1,5 @@
 import AVFoundation
+import BitChordCore
 import BitChordTestSupport
 import ImageIO
 import MediaPlayer
@@ -88,24 +89,32 @@ final class RemoteCommandTests: EngineTestCase {
         XCTAssertEqual(RemoteCommandResult.noSuchContent.status, .noSuchContent)
         XCTAssertEqual(RemoteCommandResult.noActionableNowPlayingItem.status, .noActionableNowPlayingItem)
         XCTAssertEqual(RemoteCommandResult.commandFailed.status, .commandFailed)
-        // Registering against the real center enables the commands and leaves skip-interval
-        // buttons off (on iOS they would replace next/previous).
+        // Commands stay disabled until there is an item and the host supplies current queue state.
         let center = SystemRemoteCommandCenter()
         center.activate { _ in .success }
         let shared = MPRemoteCommandCenter.shared()
+        XCTAssertFalse(shared.playCommand.isEnabled)
+        XCTAssertFalse(shared.nextTrackCommand.isEnabled)
+        center.updateAvailability(.init(hasItem: true, canGoNext: true, canGoPrevious: false, canSeek: true))
         XCTAssertTrue(shared.playCommand.isEnabled)
         XCTAssertTrue(shared.nextTrackCommand.isEnabled)
+        XCTAssertFalse(shared.previousTrackCommand.isEnabled)
         XCTAssertTrue(shared.changePlaybackPositionCommand.isEnabled)
         XCTAssertTrue(shared.likeCommand.isEnabled)
         XCTAssertFalse(shared.skipForwardCommand.isEnabled)
         center.updateFeedback(isLiked: true, isDisliked: false)
         XCTAssertTrue(shared.likeCommand.isActive)
+        center.updateAvailability(.init(hasItem: true, canGoNext: false, canGoPrevious: true, canSeek: false))
+        XCTAssertFalse(shared.nextTrackCommand.isEnabled)
+        XCTAssertTrue(shared.previousTrackCommand.isEnabled)
+        XCTAssertFalse(shared.changePlaybackPositionCommand.isEnabled)
         center.deactivate()
         XCTAssertFalse(shared.playCommand.isEnabled)
 
         // Feedback commands can be left off to keep previous-track on the iPhone lock screen.
         let plain = SystemRemoteCommandCenter(showsFeedbackCommands: false)
         plain.activate { _ in .success }
+        plain.updateAvailability(.init(hasItem: true, canGoNext: false, canGoPrevious: true, canSeek: false))
         XCTAssertTrue(shared.previousTrackCommand.isEnabled)
         XCTAssertFalse(shared.likeCommand.isEnabled)
         XCTAssertFalse(shared.dislikeCommand.isEnabled)
@@ -149,6 +158,24 @@ final class NowPlayingInfoTests: EngineTestCase {
         XCTAssertEqual(h.nowPlaying.info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double ?? -1, 2.5, accuracy: 0.01)
     }
 
+    func testExplicitStatusIsPublishedToNowPlayingSurfaces() {
+        let explicitSong = Song(videoId: "np-explicit", title: "Explicit", artist: "Artist", isExplicit: true)
+        let explicitItem = PlayableItem(song: explicitSong, source: .asset { throw CancellationError() })
+        let explicitInfo = NowPlayingInfoBuilder.info(.init(
+            item: explicitItem, position: 0, duration: 0, isPlaying: false, rate: 1,
+            subtitleOverride: nil, artwork: nil
+        ))
+        XCTAssertEqual(explicitInfo[MPMediaItemPropertyIsExplicit] as? Bool, true)
+
+        let cleanSong = Song(videoId: "np-clean", title: "Clean", artist: "Artist", isExplicit: false)
+        let cleanItem = PlayableItem(song: cleanSong, source: .asset { throw CancellationError() })
+        let cleanInfo = NowPlayingInfoBuilder.info(.init(
+            item: cleanItem, position: 0, duration: 0, isPlaying: false, rate: 1,
+            subtitleOverride: nil, artwork: nil
+        ))
+        XCTAssertEqual(cleanInfo[MPMediaItemPropertyIsExplicit] as? Bool, false)
+    }
+
     func testALyricLineCanStandInForTheArtist() async throws {
         let item = try tone(3, name: "np-lyric")
         let h = harness(queue: [item])
@@ -186,6 +213,7 @@ final class NowPlayingInfoTests: EngineTestCase {
         let info = NowPlayingInfoBuilder.info(.init(item: item, position: -1, duration: 0, isPlaying: true, rate: 2, subtitleOverride: "", artwork: nil))
         XCTAssertNil(info[MPMediaItemPropertyAlbumTitle])
         XCTAssertNil(info[MPMediaItemPropertyPlaybackDuration], "no duration until one is known")
+        XCTAssertNil(info[MPMediaItemPropertyIsExplicit])
         XCTAssertNil(info[MPNowPlayingInfoPropertyAssetURL])
         XCTAssertEqual(info[MPMediaItemPropertyArtist] as? String, "A", "an empty override shows the artist")
         XCTAssertEqual(info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double, 0)
@@ -272,9 +300,13 @@ final class AudioSessionEventTests: EngineTestCase {
         h.engine.handleAudioSessionEvent(.interruptionBegan)
         XCTAssertFalse(h.engine.playWhenReady)
         await waitUntil("stopped") { !h.engine.isPlaying }
+        XCTAssertEqual(h.nowPlaying.info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0,
+                       "the lock-screen state pauses with the audio session")
         h.engine.handleAudioSessionEvent(.interruptionEnded(shouldResume: true))
         XCTAssertTrue(h.engine.playWhenReady)
         await waitUntil("resumed") { h.engine.isPlaying }
+        XCTAssertEqual(h.nowPlaying.info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 1,
+                       "the lock-screen state resumes with playback")
     }
 
     func testEveryAudioSessionEventIsAlsoHandedToTheHost() async throws {
@@ -318,6 +350,44 @@ final class AudioSessionEventTests: EngineTestCase {
         h.engine.handleAudioSessionEvent(.interruptionEnded(shouldResume: true))
         XCTAssertFalse(h.engine.playWhenReady)
     }
+
+    #if os(iOS)
+    func testRouteChangeNotificationsPauseOnlyWhenTheOldOutputDisappears() {
+        let unplugged: [AnyHashable: Any] = [
+            AVAudioSessionRouteChangeReasonKey: UInt(AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue)
+        ]
+        let connected: [AnyHashable: Any] = [
+            AVAudioSessionRouteChangeReasonKey: UInt(AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue)
+        ]
+        XCTAssertEqual(AudioSessionController.routeChangeEvent(unplugged), .outputDeviceUnavailable)
+        XCTAssertNil(AudioSessionController.routeChangeEvent(connected))
+    }
+
+    func testInterruptionNotificationsRespectResumeOptionsAndSuspendedHistory() {
+        let began: [AnyHashable: Any] = [
+            AVAudioSessionInterruptionTypeKey: UInt(AVAudioSession.InterruptionType.began.rawValue)
+        ]
+        XCTAssertEqual(AudioSessionController.interruptionEvent(began), .interruptionBegan)
+
+        let suspended: [AnyHashable: Any] = [
+            AVAudioSessionInterruptionTypeKey: UInt(AVAudioSession.InterruptionType.began.rawValue),
+            AVAudioSessionInterruptionReasonKey: UInt(AVAudioSession.InterruptionReason.appWasSuspended.rawValue)
+        ]
+        XCTAssertNil(AudioSessionController.interruptionEvent(suspended), "a delayed suspended-app event is not a new interruption")
+
+        let shouldResume: [AnyHashable: Any] = [
+            AVAudioSessionInterruptionTypeKey: UInt(AVAudioSession.InterruptionType.ended.rawValue),
+            AVAudioSessionInterruptionOptionKey: UInt(AVAudioSession.InterruptionOptions.shouldResume.rawValue)
+        ]
+        XCTAssertEqual(AudioSessionController.interruptionEvent(shouldResume), .interruptionEnded(shouldResume: true))
+
+        let stayPaused: [AnyHashable: Any] = [
+            AVAudioSessionInterruptionTypeKey: UInt(AVAudioSession.InterruptionType.ended.rawValue)
+        ]
+        XCTAssertEqual(AudioSessionController.interruptionEvent(stayPaused), .interruptionEnded(shouldResume: false))
+        XCTAssertNil(AudioSessionController.interruptionEvent(nil))
+    }
+    #endif
 
     func testAMediaServicesResetRebuildsThePlayersAndCarriesOn() async throws {
         let item = try tone(8, name: "session-reset")

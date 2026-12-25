@@ -13,6 +13,7 @@ struct BitChordWidgetBundle: WidgetBundle {
         NowPlayingPillWidget()
         NowPlayingLargeWidget()
         NowPlayingLockScreenWidget()
+        if #available(iOS 16.1, *) { DownloadActivityWidget() }
     }
 }
 

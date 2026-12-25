@@ -95,12 +95,16 @@ final class DiagnosticLogTests: XCTestCase {
     }
 
     func testTheFilesAreKeptOutOfBackups() throws {
+        #if os(macOS)
+        throw XCTSkip("The macOS test host does not expose the iOS backup-exclusion resource value")
+        #else
         let log = try makeLog(maxFileBytes: 100)
         for index in 0..<5 { log.record(.info, category: "Cat", track: nil, message: "line \(index)") }
         log.waitUntilWritten()
         for url in log.existingFileURLs {
             XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true, url.lastPathComponent)
         }
+        #endif
     }
 
     func testDebugLogAndTrackLogLinesReachTheSinkWhateverTheBuild() throws {

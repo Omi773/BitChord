@@ -37,14 +37,63 @@ final class OfflineBackup {
     private let cache: AudioStreamCache?
     private let file: URL?
     private var entries: [String: Entry]
+    private var loadFailed: Bool
+    private var loadError: Error?
     private var saveTask: Task<Void, Never>?
-    private var writeTask: Task<Void, Never>?
+    private var writeTask: Task<Void, Error>?
 
     /// - Parameter file: where the list of tracks is kept; nil keeps it in memory (tests).
     init(cache: AudioStreamCache?, file: URL?) {
         self.cache = cache
         self.file = file
-        entries = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        entries = [:]
+        loadFailed = file != nil
+        retryLoad()
+    }
+
+    /// A failed read is retried on the next use instead of being mistaken for an empty backup.
+    /// Corrupt JSON is quarantined before the app starts a fresh record.
+    private func retryLoad() {
+        guard loadFailed else { return }
+        guard let file else { loadFailed = false; return }
+        let pending = entries
+        do {
+            let persisted: [String: Entry]
+            do {
+                let data = try Data(contentsOf: file)
+                do {
+                    persisted = try JSONDecoder().decode([String: Entry].self, from: data)
+                } catch let error as DecodingError {
+                    try Self.quarantine(file)
+                    DebugLog.e("OfflineBackup", "offline backup was corrupt; kept it aside", error: error)
+                    entries = pending
+                    loadFailed = false
+                    loadError = nil
+                    return
+                }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                persisted = [:]
+            }
+            entries = persisted
+            for (id, entry) in pending where entries[id].map({ $0.seenAt < entry.seenAt }) ?? true {
+                entries[id] = entry
+            }
+            loadFailed = false
+            loadError = nil
+        } catch {
+            loadError = error
+            DebugLog.e("OfflineBackup", "could not read offline backup; will retry", error: error)
+        }
+    }
+
+    private static func quarantine(_ file: URL) throws {
+        var destination = file.appendingPathExtension("corrupt")
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) {
+            destination = file.appendingPathExtension("corrupt-\(suffix)")
+            suffix += 1
+        }
+        try FileManager.default.moveItem(at: file, to: destination)
     }
 
     /// The cache's name for `song`'s recording, or nil for a file on this device (never cached).
@@ -57,6 +106,7 @@ final class OfflineBackup {
     /// Remembers tracks the cache is about to hold: the one that started, and the ones read ahead.
     /// The first is the most recent.
     func note(_ songs: [Song], at date: Date = Date()) {
+        retryLoad()
         for (index, song) in songs.enumerated() {
             guard let id = Self.trackID(of: song) else { continue }
             // A track only read ahead doesn't outrank the last time it was actually played.
@@ -140,6 +190,7 @@ final class OfflineBackup {
     /// as the Downloads page formats sizes. Incomplete copies are not in `completeRenditions()`, so
     /// they change neither the total nor the label.
     func songs(kindOfConfig: @MainActor (String) -> SourceKind?) async -> [Song] {
+        retryLoad()
         guard let cache else { return [] }
         // A download's own cache entry (`#download`) is the Downloads page's, not a played copy.
         // Per track, its whole copies; it is offered when the player would play one of them.
@@ -203,27 +254,41 @@ final class OfflineBackup {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
-            await self?.flush()
+            do {
+                try await self?.flush()
+            } catch {
+                DebugLog.w("OfflineBackup", "could not save offline backup", error: error)
+            }
         }
     }
 
     /// Writes now, off the main thread (the app going to the background, and tests). Writes are
     /// chained, each after the one before it, so an older snapshot can never land over a newer one.
-    func flush() async {
+    func flush() async throws {
         saveTask?.cancel()
         saveTask = nil
         guard let file else { return }
+        retryLoad()
+        guard !loadFailed else {
+            throw OfflineBackupError(reason: loadError?.localizedDescription ?? "the saved list could not be read")
+        }
         let snapshot = entries
         let previous = writeTask
         let write = Task.detached(priority: .utility) {
-            await previous?.value
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            _ = try? await previous?.value
+            let data = try JSONEncoder().encode(snapshot)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             // The listener's play history: unreadable until the device is first unlocked.
-            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         writeTask = write
-        await write.value
+        do {
+            try await write.value
+            loadError = nil
+        } catch {
+            loadError = error
+            throw error
+        }
     }
 }
 
@@ -245,4 +310,11 @@ final class OfflineBackupObserver: PlaybackEventObserver {
     func playback(didSwapTo song: Song) {
         backup.note([song] + upcoming())
     }
+}
+
+
+
+private struct OfflineBackupError: LocalizedError {
+    var reason: String
+    var errorDescription: String? { "Offline backup could not be saved: \(reason)" }
 }

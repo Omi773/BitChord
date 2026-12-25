@@ -719,8 +719,9 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         for (name, value) in stream.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("bytes=0-\(Self.firstBytesRange - 1)", forHTTPHeaderField: "Range")
         let session = environment.session
+        let requestToSend = request
         let sounded = try? await withDeadline(Self.firstBytesTimeout) { @Sendable () async throws -> Bool in
-            let (bytes, response) = try await session.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: requestToSend)
             guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return false }
             for try await _ in bytes { return true }
             return false

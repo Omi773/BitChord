@@ -5,6 +5,14 @@ import XCTest
 /// Crossfades and Automix transitions executed on the engine's two real players.
 @MainActor
 final class CrossfadePlaybackTests: EngineTestCase {
+    override func setUp() async throws {
+        #if os(macOS)
+        throw XCTSkip("Crossfade playback timing requires the iOS audio render path")
+        #else
+        try await super.setUp()
+        #endif
+    }
+
     struct Sample {
         var phase: CrossfadeController.Phase
         var volumeA: Float

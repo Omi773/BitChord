@@ -100,7 +100,7 @@ struct LocalMusicView: View {
                     Button {
                         withAnimation(.snappy(duration: 0.3)) { _ = state.back() }
                     } label: {
-                        Image(systemName: "chevron.backward")
+                        Image(systemName: AppSymbol.back)
                             .fontWeight(.semibold)
                     }
                     .accessibilityLabel(L10n.back)
@@ -146,8 +146,10 @@ struct LocalMusicView: View {
                 Button {
                     state.query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(systemName: AppSymbol.clear)
                         .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.clearSearch)
@@ -161,7 +163,7 @@ struct LocalMusicView: View {
             } label: {
                 Image(systemName: viewType == .grid ? AppSymbol.listView : AppSymbol.gridView)
                     .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -180,9 +182,9 @@ struct LocalMusicView: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down")
+                Image(systemName: AppSymbol.sort)
                     .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .tint(.secondary)
@@ -204,7 +206,7 @@ struct LocalMusicView: View {
             } label: {
                 Image(systemName: AppSymbol.check)
                     .fontWeight(.semibold)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .disabled(state.allSelected(of: listing.sorted))
@@ -222,13 +224,13 @@ struct LocalMusicView: View {
                     // Android's text button, falling back to its icon alone when "Upload to WebDAV"
                     // and "Delete" don't both fit (large text sizes); VoiceOver reads the label.
                     ViewThatFits(in: .horizontal) {
-                        Label(L10n.uploadToWebdav, systemImage: "square.and.arrow.up")
+                        Label(L10n.uploadToWebdav, systemImage: AppSymbol.share)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize()
-                        Label(L10n.uploadToWebdav, systemImage: "square.and.arrow.up")
+                        Label(L10n.uploadToWebdav, systemImage: AppSymbol.share)
                             .labelStyle(.iconOnly)
-                            .frame(width: 36, height: 40)
+                            .frame(width: 44, height: 44)
                     }
                     .contentShape(Rectangle())
                 }
@@ -239,7 +241,7 @@ struct LocalMusicView: View {
                 let chosen = state.takeSelection(from: songs)
                 onDelete?(chosen)
             } label: {
-                Label(L10n.delete, systemImage: "trash")
+                Label(L10n.delete, systemImage: AppSymbol.trash)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255))
             }
@@ -295,7 +297,7 @@ struct LocalMusicView: View {
         ScrollView {
             if isGrid {
                 VStack(spacing: 0) {
-                    LocalSectionHeader(symbol: "music.note.list", title: L10n.songCountPlural(rows.count))
+                    LocalSectionHeader(symbol: AppSymbol.empty, title: L10n.songCountPlural(rows.count))
                         .padding(.vertical, 10)
                     LazyVGrid(columns: grid(minimum: 140), spacing: 16) {
                         ForEach(IndexedSong.list(rows)) { row in
@@ -310,7 +312,7 @@ struct LocalMusicView: View {
                 .padding(.bottom, 8)
             } else {
                 LazyVStack(spacing: 0) {
-                    LocalSectionHeader(symbol: "music.note.list", title: L10n.songCountPlural(rows.count))
+                    LocalSectionHeader(symbol: AppSymbol.empty, title: L10n.songCountPlural(rows.count))
                         .padding(.horizontal, AppTheme.gutter)
                         .padding(.vertical, 14)
                     ForEach(IndexedSong.list(rows)) { row in
@@ -330,7 +332,7 @@ struct LocalMusicView: View {
         ScrollView {
             if isGrid {
                 VStack(spacing: 0) {
-                    LocalSectionHeader(symbol: "person.fill", title: L10n.artistCount(artists.count))
+                    LocalSectionHeader(symbol: AppSymbol.person, title: L10n.artistCount(artists.count))
                         .padding(.vertical, 10)
                     LazyVGrid(columns: grid(minimum: 130), spacing: 16) {
                         ForEach(artists) { artist in
@@ -343,7 +345,7 @@ struct LocalMusicView: View {
                 .padding(.bottom, 8)
             } else {
                 LazyVStack(spacing: 0) {
-                    LocalSectionHeader(symbol: "person.fill", title: L10n.artistCount(artists.count))
+                    LocalSectionHeader(symbol: AppSymbol.person, title: L10n.artistCount(artists.count))
                         .padding(.horizontal, AppTheme.gutter)
                         .padding(.vertical, 14)
                     ForEach(artists) { artist in
@@ -361,7 +363,7 @@ struct LocalMusicView: View {
         ScrollView {
             if isGrid {
                 VStack(spacing: 0) {
-                    LocalSectionHeader(symbol: "square.stack.fill", title: L10n.albumCount(albums.count))
+                    LocalSectionHeader(symbol: AppSymbol.albumFilled, title: L10n.albumCount(albums.count))
                         .padding(.vertical, 10)
                     if albums.isEmpty { LocalMessageState(message: L10n.noLocalAlbums) }
                     LazyVGrid(columns: grid(minimum: 140), spacing: 16) {
@@ -376,7 +378,7 @@ struct LocalMusicView: View {
                 .padding(.bottom, 8)
             } else {
                 LazyVStack(spacing: 0) {
-                    LocalSectionHeader(symbol: "square.stack.fill", title: L10n.albumCount(albums.count))
+                    LocalSectionHeader(symbol: AppSymbol.albumFilled, title: L10n.albumCount(albums.count))
                         .padding(.horizontal, AppTheme.gutter)
                         .padding(.vertical, 14)
                     if albums.isEmpty { LocalMessageState(message: L10n.noLocalAlbums) }
@@ -613,7 +615,7 @@ private struct DrillDownHeader: View {
         VStack(spacing: 0) {
             HStack {
                 Button(action: onBack) {
-                    Image(systemName: "arrow.backward")
+                    Image(systemName: AppSymbol.back)
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
@@ -638,7 +640,7 @@ private struct DrillDownHeader: View {
             .padding(.trailing, AppTheme.gutter)
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.secondary.opacity(0.18))
-                Image(systemName: drill.artworkUrl == nil ? "person.fill" : "square.stack.fill")
+                Image(systemName: drill.artworkUrl == nil ? AppSymbol.person : AppSymbol.albumFilled)
                     .font(.system(size: 56))
                     .foregroundStyle(.secondary)
                 if let artwork = drill.artworkUrl {

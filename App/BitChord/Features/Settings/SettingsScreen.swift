@@ -123,7 +123,7 @@ struct SettingsScreen: View {
             Button(L10n.clear, role: .destructive) {
                 Task {
                     await SettingsStorage.clearSongCache(app.audioCache)
-                    player.notice = QueueNotice(message: L10n.songCacheCleared, symbol: "trash")
+                    player.notice = QueueNotice(message: L10n.songCacheCleared, symbol: AppSymbol.trash)
                 }
             }
             Button(L10n.cancel, role: .cancel) {}
@@ -177,14 +177,14 @@ struct SettingsScreen: View {
         switch id {
         case .account:
             let account = app.accounts.account
-            SettingsRow(symbol: "person.fill", title: L10n.accountIntegrations,
+            SettingsRow(symbol: AppSymbol.account, title: L10n.accountIntegrations,
                         subtitle: account.map(\.email).flatMap { $0.isEmpty ? nil : $0 }
                             ?? (app.accounts.isSignedIn ? L10n.signedIn : L10n.notSignedIn)) {
                 router.open(.account)
             }
         case .listenTogether:
             let party = app.listenTogether.state
-            SettingsRow(symbol: "person.3.fill", title: L10n.listenTogether,
+            SettingsRow(symbol: AppSymbol.listenTogether, title: L10n.listenTogether,
                         subtitle: party.code.map { L10n.listenTogetherInParty($0) } ?? L10n.listenTogetherSubtitle,
                         badge: party.inParty && party.members.count > 1 ? "\(party.members.count)" : nil) {
                 router.open(.listenTogether)
@@ -195,7 +195,7 @@ struct SettingsScreen: View {
                 router.open(.sources)
             }
         case .onWifi:
-            SettingsRow(symbol: "wifi", title: L10n.onWifi, value: settings.audioQualityWifi.settingsLabel,
+            SettingsRow(symbol: AppSymbol.wifi, title: L10n.onWifi, value: settings.audioQualityWifi.settingsLabel,
                         badge: metered == false ? L10n.inUse : nil) { picking = .wifi }
         case .onMobileData:
             SettingsRow(symbol: "antenna.radiowaves.left.and.right", title: L10n.onMobileData,
@@ -211,12 +211,12 @@ struct SettingsScreen: View {
                               enabled: supported,
                               isOn: Binding(get: { settings.dolbyAtmos && supported }, set: { settings.dolbyAtmos = $0 }))
         case .directSourceStream:
-            SettingsRow(symbol: "arrow.triangle.branch", title: L10n.directSourceStream,
+            SettingsRow(symbol: AppSymbol.sourceBranch, title: L10n.directSourceStream,
                         subtitle: L10n.directSourceStreamSubtitle,
                         value: settings.directSourceStream.settingsLabel) { pickingDirectSourceStream = true }
 
         case .downloadQuality:
-            SettingsRow(symbol: "arrow.down.circle", title: L10n.downloadQuality,
+            SettingsRow(symbol: AppSymbol.download, title: L10n.downloadQuality,
                         subtitle: L10n.downloadQualitySubtitle(settings.downloadQuality.perTrack),
                         value: settings.downloadQuality.settingsLabel) { pickingDownloadQuality = true }
         case .downloadWifiOnly:
@@ -228,7 +228,7 @@ struct SettingsScreen: View {
             SettingsToggleRow(symbol: "play.rectangle", title: L10n.preferMusicOnly,
                               subtitle: L10n.preferMusicOnlySubtitle, isOn: $settings.preferMusicOnly)
         case .loudnessNormalization:
-            SettingsToggleRow(symbol: "speaker.wave.2.fill", title: L10n.loudnessNormalization,
+            SettingsToggleRow(symbol: AppSymbol.speakerMedium, title: L10n.loudnessNormalization,
                               subtitle: L10n.loudnessNormalizationSubtitle, isOn: $settings.loudnessNormalization)
         case .crossfade:
             SettingsSliderRow(symbol: "water.waves", title: L10n.crossfade, subtitle: L10n.crossfadeSubtitle,
@@ -242,7 +242,7 @@ struct SettingsScreen: View {
                               subtitle: settings.smartFadeEnabled ? L10n.automixEnabledSubtitle : L10n.automixDisabledSubtitle,
                               isOn: $settings.smartFadeEnabled)
         case .automixPerformance:
-            SettingsRow(symbol: "slider.horizontal.3", title: L10n.automixPerformance,
+            SettingsRow(symbol: AppSymbol.tune, title: L10n.automixPerformance,
                         subtitle: L10n.automixPerformanceSubtitle,
                         value: settings.automixPerformanceMode.settingsLabel) { pickingAutomixPerformance = true }
         case .skipSilence:
@@ -257,7 +257,7 @@ struct SettingsScreen: View {
                               subtitle: player.signalPath == .spatialPassthrough ? L10n.spatialAudioAtmosSubtitle : L10n.spatialAudioSubtitle,
                               isOn: $settings.spatialAudio)
         case .equalizer:
-            SettingsRow(symbol: "slider.vertical.3", title: L10n.equalizer, subtitle: L10n.equalizerSubtitle) {
+            SettingsRow(symbol: AppSymbol.equalizer, title: L10n.equalizer, subtitle: L10n.equalizerSubtitle) {
                 router.open(.equalizer)
             }
 
@@ -317,7 +317,7 @@ struct SettingsScreen: View {
                               subtitle: L10n.blurUnfocusedLyricsSubtitle, isOn: $settings.lyricsBlur)
         case .lyricsSources:
             let names = LyricsSource.offered.filter { settings.lyricsSources.contains($0) }.map(\.label)
-            SettingsRow(symbol: "globe", title: L10n.lyricsSources,
+            SettingsRow(symbol: AppSymbol.globe, title: L10n.lyricsSources,
                         subtitle: names.isEmpty ? L10n.noLyricsSourcesEnabled : names.joined(separator: ", ")) {
                 router.present(.lyricsSources)
             }
@@ -341,14 +341,14 @@ struct SettingsScreen: View {
                               range: Double(SongCacheLimit.minMB)...Double(SongCacheLimit.unlimitedStopMB),
                               step: Double(SongCacheLimit.stepMB))
         case .clearSongCache:
-            SettingsRow(symbol: "trash", title: L10n.clearSongCache, subtitle: L10n.clearSongCacheSubtitle) {
+            SettingsRow(symbol: AppSymbol.trash, title: L10n.clearSongCache, subtitle: L10n.clearSongCacheSubtitle) {
                 confirmClearSongCache = true
             }
         case .clearImageCache:
-            SettingsRow(symbol: "trash", title: L10n.clearImageCache, subtitle: L10n.clearImageCacheSubtitle) {
+            SettingsRow(symbol: AppSymbol.trash, title: L10n.clearImageCache, subtitle: L10n.clearImageCacheSubtitle) {
                 Task {
                     await SettingsStorage.clearImageCache(ArtworkImageCache.shared)
-                    player.notice = QueueNotice(message: L10n.imageCacheCleared, symbol: "trash")
+                    player.notice = QueueNotice(message: L10n.imageCacheCleared, symbol: AppSymbol.trash)
                 }
             }
 
@@ -361,7 +361,7 @@ struct SettingsScreen: View {
                               subtitle: settings.replayGenres ? L10n.replayGenresEnabledSubtitle : L10n.replayGenresDisabledSubtitle,
                               isOn: $settings.replayGenres)
         case .exportData:
-            SettingsRow(symbol: "square.and.arrow.up", title: L10n.exportData,
+            SettingsRow(symbol: AppSymbol.share, title: L10n.exportData,
                         subtitle: exportStatus ?? L10n.exportDataSubtitle) { startExport() }
         case .importData:
             SettingsRow(symbol: "square.and.arrow.down", title: L10n.importData,
@@ -372,25 +372,25 @@ struct SettingsScreen: View {
                               subtitle: settings.swipeToPlayNext ? L10n.swipePlaysNext : L10n.swipeAddsToQueue,
                               isOn: $settings.swipeToPlayNext)
         case .dontRepeatSongs:
-            SettingsToggleRow(symbol: "clock.arrow.circlepath", title: L10n.dontRepeatSongs,
+            SettingsToggleRow(symbol: AppSymbol.history, title: L10n.dontRepeatSongs,
                               subtitle: L10n.dontRepeatSongsSubtitle, isOn: $settings.dontRepeatSuggestions)
         case .hideVolumeBar:
             SettingsToggleRow(symbol: "speaker.slash", title: L10n.hideVolumeBar,
                               subtitle: L10n.hideVolumeBarSubtitle, isOn: $settings.hideVolumeBar)
         case .showQueueHistory:
-            SettingsToggleRow(symbol: "clock.arrow.circlepath", title: L10n.showQueueHistory,
+            SettingsToggleRow(symbol: AppSymbol.history, title: L10n.showQueueHistory,
                               subtitle: L10n.showQueueHistorySubtitle, isOn: $settings.showQueueHistory)
         case .hideSongStatus:
             SettingsToggleRow(symbol: "eye.slash", title: L10n.hideSongStatus,
                               subtitle: L10n.hideSongStatusSubtitle, isOn: $settings.hideSongStatus)
 
         case .appLanguage:
-            SettingsRow(symbol: "globe", title: L10n.appLanguage, subtitle: AppLanguage.current().name()) {
+            SettingsRow(symbol: AppSymbol.globe, title: L10n.appLanguage, subtitle: AppLanguage.current().name()) {
                 pickingLanguage = true
             }
 
         case .smartVersionAlignment:
-            SettingsToggleRow(symbol: "waveform", title: L10n.smartVersionAlignment,
+            SettingsToggleRow(symbol: AppSymbol.waveform, title: L10n.smartVersionAlignment,
                               subtitle: L10n.smartVersionAlignmentSubtitle, isOn: $settings.smartVersionAlignment)
         case .showBestPart:
             SettingsToggleRow(symbol: AppSymbol.musicNote, title: L10n.showBestPart,
@@ -409,7 +409,7 @@ struct SettingsScreen: View {
             // once, so the current file is there to share even when this row was drawn before it.
             let files = DiagnosticLog.shared.existingFileURLs
             ShareLink(items: files.isEmpty ? [DiagnosticLog.shared.fileURL] : files) {
-                SettingsRow(symbol: "square.and.arrow.up", title: L10n.shareDiagnosticLog,
+                SettingsRow(symbol: AppSymbol.share, title: L10n.shareDiagnosticLog,
                             subtitle: L10n.shareDiagnosticLogSubtitle)
             }
             .buttonStyle(SettingsRowButtonStyle())
@@ -455,7 +455,7 @@ struct SettingsScreen: View {
     private var downloadQualitySheet: some View {
         // Priced per track rather than per hour: a download is paid for once.
         SettingsChoiceSheet(
-            symbol: "arrow.down.circle",
+            symbol: AppSymbol.download,
             title: L10n.downloadQuality,
             subtitle: L10n.downloadQualityDialogSubtitle,
             options: DownloadQuality.allCases.reversed().map {
@@ -467,7 +467,7 @@ struct SettingsScreen: View {
 
     private var directSourceStreamSheet: some View {
         SettingsChoiceSheet(
-            symbol: "arrow.triangle.branch",
+            symbol: AppSymbol.sourceBranch,
             title: L10n.directSourceStream,
             subtitle: L10n.directSourceStreamSubtitle,
             options: DirectSourceStream.allCases.map {
@@ -479,7 +479,7 @@ struct SettingsScreen: View {
 
     private var automixPerformanceSheet: some View {
         SettingsChoiceSheet(
-            symbol: "slider.horizontal.3",
+            symbol: AppSymbol.tune,
             title: L10n.automixPerformance,
             subtitle: L10n.automixPerformanceWarning,
             options: AutomixPerformanceMode.allCases.map {

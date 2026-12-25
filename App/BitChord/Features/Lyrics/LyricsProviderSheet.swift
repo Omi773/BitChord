@@ -139,19 +139,19 @@ private struct LyricsProviderRow: View {
                     case .spinner:
                         ProgressView().controlSize(.small).tint(.white.opacity(0.8))
                     case .check:
-                        Image(systemName: "checkmark")
+                        Image(systemName: AppSymbol.check)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white.opacity(current ? 1 : 0.75))
                     case .cross:
-                        Image(systemName: "xmark")
+                        Image(systemName: AppSymbol.close)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.4))
                     case .search:
-                        Image(systemName: "magnifyingglass")
+                        Image(systemName: AppSymbol.search)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.7))
                     case .automatic:
-                        Image(systemName: "arrow.uturn.backward")
+                        Image(systemName: AppSymbol.revert)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.7))
                     }

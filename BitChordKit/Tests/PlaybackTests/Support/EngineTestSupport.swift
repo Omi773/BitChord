@@ -185,6 +185,7 @@ final class FakeRemoteCommandCenter: RemoteCommandRegistering {
     var handler: (@MainActor (RemoteCommand) -> RemoteCommandResult)?
     var isActive = false
     var feedback: (liked: Bool, disliked: Bool) = (false, false)
+    private(set) var availability = RemoteCommandAvailability.unavailable
 
     func activate(handler: @escaping @MainActor (RemoteCommand) -> RemoteCommandResult) {
         self.handler = handler
@@ -194,6 +195,10 @@ final class FakeRemoteCommandCenter: RemoteCommandRegistering {
     func deactivate() {
         handler = nil
         isActive = false
+    }
+
+    func updateAvailability(_ availability: RemoteCommandAvailability) {
+        self.availability = availability
     }
 
     func updateFeedback(isLiked: Bool, isDisliked: Bool) {

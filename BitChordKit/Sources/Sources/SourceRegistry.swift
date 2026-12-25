@@ -289,9 +289,9 @@ public final class SourceRegistry {
 
     /// Probes every configured server-backed source, for the Sources screen's status lines, and
     /// stores an addon's own name as its label when it publishes one (settles after one pass).
-    public func refreshHealth() async -> [String: SourceHealth] {
+    public func refreshHealth(includeAddons: Bool = true) async -> [String: SourceHealth] {
         var results: [String: SourceHealth] = [:]
-        for config in configs where config.kind.needsServer && config.isComplete {
+        for config in configs where config.kind.needsServer && config.isComplete && (includeAddons || config.kind != .addon) {
             guard let source = instance(config.id) else { continue }
             results[config.id] = await source.health()
             if let addon = source as? AddonSource, let named = await addon.manifestName(),

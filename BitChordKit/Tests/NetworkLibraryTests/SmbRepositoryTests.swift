@@ -3,7 +3,7 @@ import XCTest
 
 /// SmbRepository rows against the in-memory share.
 final class SmbRepositoryTests: XCTestCase {
-    func testSongsGroupAlbumsAndCovers() async {
+    func testSongsGroupAlbumsAndCovers() async throws {
         let factory = FakeSmbFactory()
         factory.share.directories = [
             "": [SmbDirectoryEntry(name: "Music", isDirectory: true, size: 0)],
@@ -26,7 +26,7 @@ final class SmbRepositoryTests: XCTestCase {
             client: SmbClient(credentials: credentials, pool: pool)
         )
         XCTAssertTrue(repository.isConfigured)
-        let songs = await repository.getSongs()
+        let songs = try await repository.getSongs()
         XCTAssertEqual(songs.count, 2)
         let first = songs.first { $0.title == "Get Lucky" }
         XCTAssertEqual(first?.artist, "Daft Punk")
@@ -36,7 +36,7 @@ final class SmbRepositoryTests: XCTestCase {
         XCTAssertEqual(first?.playbackSourceId, "local:smb")
     }
 
-    func testUnconfiguredYieldsNoSongs() async {
+    func testUnconfiguredYieldsNoSongs() async throws {
         let credentials = SmbCredentials(host: "", share: "")
         let pool = SmbConnectionPool(credentials: credentials, factory: FakeSmbFactory())
         let repository = SmbRepository(
@@ -44,11 +44,11 @@ final class SmbRepositoryTests: XCTestCase {
             client: SmbClient(credentials: credentials, pool: pool)
         )
         XCTAssertFalse(repository.isConfigured)
-        let songs = await repository.getSongs()
+        let songs = try await repository.getSongs()
         XCTAssertEqual(songs, [])
     }
 
-    func testServerFailureYieldsNoSongs() async {
+    func testServerFailurePropagates() async {
         let factory = FakeSmbFactory()
         factory.share.listError = SmbError.transport("no route to host")
         let credentials = SmbCredentials(host: "nas.local", share: "Music")
@@ -57,8 +57,30 @@ final class SmbRepositoryTests: XCTestCase {
             credentials: credentials,
             client: SmbClient(credentials: credentials, pool: pool)
         )
-        let songs = await repository.getSongs()
-        XCTAssertEqual(songs, [])
+        do {
+            _ = try await repository.getSongs()
+            XCTFail("a failed share listing must not look like an empty library")
+        } catch let error as SmbError {
+            XCTAssertEqual(error.localizedDescription, "no route to host")
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testCancellationPropagatesInsteadOfReturningAnEmptyShare() async {
+        let credentials = SmbCredentials(host: "nas.local", share: "Music")
+        let pool = SmbConnectionPool(credentials: credentials, factory: FakeSmbFactory())
+        let repository = SmbRepository(credentials: credentials, client: SmbClient(credentials: credentials, pool: pool))
+        let load = Task { try await repository.getSongs() }
+        load.cancel()
+        do {
+            _ = try await load.value
+            XCTFail("a cancelled listing must not be reported as an empty share")
+        } catch is CancellationError {
+            // Expected.
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
     }
 
     func testDirKey() {

@@ -187,7 +187,7 @@ struct OnboardingScreen: View {
 
     private var back: some View {
         Button { show(.name) } label: {
-            Label(L10n.onboardingBack, systemImage: "chevron.backward")
+            Label(L10n.onboardingBack, systemImage: AppSymbol.back)
                 .labelStyle(.iconOnly)
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 44, height: 44)

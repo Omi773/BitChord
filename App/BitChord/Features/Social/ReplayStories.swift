@@ -349,7 +349,7 @@ private struct ReplayStoryCard: View {
             HStack {
                 Spacer()
                 Button(action: onShare) {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(systemName: AppSymbol.share)
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)

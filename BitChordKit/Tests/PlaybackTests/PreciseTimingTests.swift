@@ -6,6 +6,14 @@ import XCTest
 /// opens it precisely timed, or its clock stays off from the sound.
 @MainActor
 final class PreciseTimingTests: EngineTestCase {
+    override func setUp() async throws {
+        #if os(macOS)
+        throw XCTSkip("Precise playback timing requires the iOS audio render path and FLAC encoder")
+        #else
+        try await super.setUp()
+        #endif
+    }
+
     private func flac(_ seconds: Double, name: String) throws -> PlayableItem {
         let url = directory.appendingPathComponent("\(name).flac")
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatFLAC, AVSampleRateKey: 44_100.0, AVNumberOfChannelsKey: 2, AVEncoderBitDepthHintKey: 16]

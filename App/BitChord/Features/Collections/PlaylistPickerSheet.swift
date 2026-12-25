@@ -167,7 +167,7 @@ private struct PlaylistRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                Image(systemName: selected ? AppSymbol.selected : AppSymbol.unselected)
                     .font(.system(size: 22, weight: .regular))
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
             }
@@ -243,9 +243,9 @@ private struct PrivacyPill: View {
 
     private var symbol: String {
         switch option {
-        case .private: return "lock.fill"
+        case .private: return AppSymbol.lock
         case .unlisted: return "link"
-        case .public: return "globe"
+        case .public: return AppSymbol.globe
         }
     }
 

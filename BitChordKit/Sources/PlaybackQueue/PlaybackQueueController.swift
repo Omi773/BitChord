@@ -31,6 +31,16 @@ import BitChordCore
 @Observable
 public final class PlaybackQueueController {
 
+    /// Whether the most recent clear can still be reversed without overwriting a later queue edit.
+    public private(set) var canUndoClearUserQueue = false
+    @ObservationIgnored private var clearedQueueUndo: ClearedQueueUndo?
+
+    private struct ClearedQueueUndo {
+        var songs: [Song]
+        var currentIndex: Int
+        var clearedSongs: [Song]
+    }
+
     /// The queue. Replaced as a whole on every change.
     public private(set) var state: PlaybackQueueState {
         didSet {
@@ -236,9 +246,14 @@ public final class PlaybackQueueController {
         // A queue started directly (not through playFrom) still outranks a station still loading.
         playRequestGeneration += 1
         let shuffled = state.shuffleEnabled
+        let pinnedIds = Set(state.songs.filter(\.queuePinned).compactMap(\.queueEntryId))
         // Entry ids first: the pre-shuffle order is remembered by them, so ids handed out later (by
         // install) would match nothing in it and turning shuffle off would restore nothing.
-        var queue = songs.map(\.withEntryId)
+        var queue = songs.map { song -> Song in
+            var entry = song.withEntryId
+            entry.queuePinned = entry.queueEntryId.map { pinnedIds.contains($0) } ?? false
+            return entry
+        }
         if shuffled {
             let ordered = QueueShuffle.startingOrder(queue, startIndex: startIndex, shuffler: shuffler)
             queue = ordered.queue
@@ -386,6 +401,8 @@ public final class PlaybackQueueController {
         }
         let current = state.currentSong
         let at = QueueCoordinator.findUserQueueInsertionIndex(timeline: state.songs, currentIndex: state.currentIndex, isNext: next)
+        let pinnedCount = state.upcoming.prefix(while: { $0.queuePinned }).count
+        let insertionIndex = max(at, state.currentIndex + 1 + pinnedCount)
         let entries = toAdd.map { song -> Song in
             // Queued under the playing entry's station and source, so "Playing from" keeps naming
             // what the listener is in the middle of.
@@ -397,7 +414,7 @@ public final class PlaybackQueueController {
             return queued.asQueueEntry(.userQueue)
         }
         onLocalIntent?()
-        insertItems(entries, at: at)
+        insertItems(entries, at: insertionIndex)
         return .added(count: entries.count)
     }
 
@@ -453,6 +470,24 @@ public final class PlaybackQueueController {
         return .done
     }
 
+    /// Pins or unpins an upcoming entry. Pinned entries occupy the front of the upcoming timeline;
+    /// unpinned entries retain their order when another entry is pinned.
+    @discardableResult
+    public func togglePinnedQueueItem(at index: Int) -> QueueEditResult {
+        guard !controlsLocked else { return .refusedByHost }
+        guard state.songs.indices.contains(index), index > state.currentIndex else { return .ignored }
+        var songs = state.songs
+        let wasPinned = songs[index].queuePinned
+        var moved = songs.remove(at: index)
+        moved.queuePinned = !wasPinned
+        let pinnedCount = state.upcoming.prefix(while: { $0.queuePinned }).count - (wasPinned ? 1 : 0)
+        let insertionIndex = min(max(state.currentIndex + 1 + pinnedCount, state.currentIndex + 1), songs.count)
+        songs.insert(moved, at: insertionIndex)
+        onLocalIntent?()
+        commit(songs, currentIndex: state.currentIndex)
+        return .done
+    }
+
     /// "Clear": drops the tracks the user queued by hand. What's playing, the album and AutoPlay stay.
     @discardableResult
     public func clearUserQueue() -> QueueEditResult {
@@ -460,9 +495,31 @@ public final class PlaybackQueueController {
         let indices = QueueCoordinator.userQueueIndicesToClear(timeline: state.songs, currentIndex: state.currentIndex)
         guard !indices.isEmpty else { return .ignored }
         onLocalIntent?()
-        var songs = state.songs
+        let originalSongs = state.songs
+        let originalIndex = state.currentIndex
+        var songs = originalSongs
         for index in indices.reversed() { songs.remove(at: index) }
-        commit(songs, currentIndex: state.currentIndex)
+        commit(songs, currentIndex: originalIndex)
+        clearedQueueUndo = ClearedQueueUndo(songs: originalSongs, currentIndex: originalIndex, clearedSongs: songs)
+        canUndoClearUserQueue = true
+        return .done
+    }
+
+    /// Restores the last cleared user queue only while the remaining timeline and playing index are unchanged.
+    @discardableResult
+    public func undoClearUserQueue() -> QueueEditResult {
+        guard !controlsLocked else { return .refusedByHost }
+        guard let undo = clearedQueueUndo,
+              state.songs == undo.clearedSongs,
+              state.currentIndex == undo.currentIndex else {
+            clearedQueueUndo = nil
+            canUndoClearUserQueue = false
+            return .ignored
+        }
+        onLocalIntent?()
+        clearedQueueUndo = nil
+        canUndoClearUserQueue = false
+        commit(undo.songs, currentIndex: undo.currentIndex)
         return .done
     }
 
@@ -858,6 +915,11 @@ public final class PlaybackQueueController {
 
     /// Every timeline change: the restart snapshot, and AutoPlay's empty-tail check.
     private func timelineDidChange() {
+        if let clearedQueueUndo,
+           (state.songs != clearedQueueUndo.clearedSongs || state.currentIndex != clearedQueueUndo.currentIndex) {
+            self.clearedQueueUndo = nil
+            canUndoClearUserQueue = false
+        }
         saveQueueSnapshot()
         // Queue edits can remove AutoPlay's whole tail while leaving its old seed memoized; detect
         // that state at its source and make the current track eligible for a fresh load.
@@ -1149,6 +1211,7 @@ private extension Song {
     var freshEntry: Song {
         var song = self
         song.queueEntryId = nil
+        song.queuePinned = false
         return song
     }
 

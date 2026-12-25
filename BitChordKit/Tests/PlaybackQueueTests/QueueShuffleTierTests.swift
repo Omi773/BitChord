@@ -43,6 +43,29 @@ final class QueueShuffleTierTests: XCTestCase {
         XCTAssertEqual(QueueShuffle.sectioned(restored, upcoming: upcoming).map { upcoming[$0].videoId }, ["u1", "c1", "a1"])
     }
 
+    @MainActor
+    func testPinnedTracksStayAheadInTheirOrderWhenShuffleIsToggled() {
+        let controller = PlaybackQueueController(settings: makeSettings())
+        controller.shuffler = { Array($0.reversed()) }
+        controller.setItems([
+            testSong("now"), testSong("user", tier: .userQueue), testSong("context-a"),
+            testSong("context-b"), testSong("context-c"), testSong("context-d"), testSong("radio", tier: .autoplay)
+        ], startIndex: 0)
+        XCTAssertEqual(controller.togglePinnedQueueItem(at: 3), .done)
+        XCTAssertEqual(controller.togglePinnedQueueItem(at: 3), .done)
+        XCTAssertEqual(controller.state.sections.pinned.map(\.song.videoId), ["context-b", "context-a"])
+
+        controller.toggleShuffle()
+        XCTAssertEqual(controller.state.currentSong?.videoId, "now")
+        XCTAssertEqual(controller.state.sections.pinned.map(\.song.videoId), ["context-b", "context-a"])
+        XCTAssertEqual(controller.state.upcoming.map(\.videoId), ["context-b", "context-a", "user", "context-d", "context-c", "radio"])
+
+        controller.toggleShuffle()
+        XCTAssertEqual(controller.state.currentSong?.videoId, "now")
+        XCTAssertEqual(controller.state.sections.pinned.map(\.song.videoId), ["context-b", "context-a"])
+        XCTAssertEqual(controller.state.upcoming.map(\.videoId), ["context-b", "context-a", "user", "context-c", "context-d", "radio"])
+    }
+
     /// Kotlin's "reproduce album alternating skip and shuffle toggle": skip and toggle shuffle over
     /// and over while AutoPlay appends near the end of the album; entry ids must stay unique.
     @MainActor

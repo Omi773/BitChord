@@ -7,6 +7,14 @@ import XCTest
 /// gap; the app hears about the change so it can move its queue.
 @MainActor
 final class GaplessAdvanceTests: EngineTestCase {
+    override func setUp() async throws {
+        #if os(macOS)
+        throw XCTSkip("Gapless playback timing requires the iOS audio render path")
+        #else
+        try await super.setUp()
+        #endif
+    }
+
     func testTheNextItemIsPreloadedAndFollowsGaplessly() async throws {
         let first = try tone(1.2, frequency: 440, name: "gapless-1")
         let second = try tone(2, frequency: 660, name: "gapless-2")

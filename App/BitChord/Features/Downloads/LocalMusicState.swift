@@ -17,6 +17,18 @@ enum DownloadsText {
     static var offlineBackup: String { tr("offline_backup") }
     static var offlineBackupSubtitle: String { tr("offline_backup_subtitle") }
     static var offlineBackupEmpty: String { tr("offline_backup_empty") }
+    static var importCancelled: String { tr("import_cancelled") }
+    static var uploadCancelled: String { tr("upload_cancelled") }
+    static var importPreparing: String { tr("import_progress_preparing") }
+    static func importScanning(_ name: String) -> String {
+        String(format: tr("import_progress_scanning"), locale: LanguageBundle.locale, name)
+    }
+    static func importCopying(_ name: String, current: Int, total: Int) -> String {
+        String(format: tr("import_progress_copying"), locale: LanguageBundle.locale, name, current, total)
+    }
+    static func uploadProgress(_ name: String) -> String {
+        String(format: tr("upload_progress"), locale: LanguageBundle.locale, name)
+    }
 }
 
 /// What one LocalMusicScreen page is showing and what is selected on it.
@@ -39,9 +51,9 @@ final class LocalMusicState {
         /// Rounded.MusicNote / Person / Album.
         var symbol: String {
             switch self {
-            case .songs: return "music.note"
-            case .artists: return "person.fill"
-            case .albums: return "square.stack.fill"
+            case .songs: return AppSymbol.empty
+            case .artists: return AppSymbol.person
+            case .albums: return AppSymbol.albumFilled
             }
         }
     }

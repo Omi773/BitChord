@@ -97,6 +97,16 @@ final class DownloadSessionIndicatorTests: XCTestCase {
         XCTAssertEqual(session.state.fraction, 0.625, accuracy: 0.001)
     }
 
+    func testRunningTrackCarriesActualFileBytesForBackgroundProgress() throws {
+        session.queued(song("a"))
+        session.running("a", fraction: 0.4, bytesCompleted: 4_000_000, bytesTotal: 10_000_000)
+
+        let item = try XCTUnwrap(session.item("a"))
+        XCTAssertEqual(item.bytesCompleted, 4_000_000)
+        XCTAssertEqual(item.bytesTotal, 10_000_000)
+        XCTAssertEqual(item.progress, .running(fraction: 0.4))
+    }
+
     func testTheCatalogueSwapCorrectsTheRowRatherThanAddingAnother() {
         session.queued(song("vid", title: "Kesariya (Official Video)"))
         session.retitle("vid", song: song("audio", title: "Kesariya"))

@@ -231,7 +231,7 @@ struct PlayerQualityBadgeView: View {
                             onBaseline ? d.height : (d.height + capHeight) / 2
                         }
                 } else {
-                    Image(systemName: "headphones")
+                    Image(systemName: AppSymbol.headphones)
                         .font(.caption2.weight(.semibold))
                 }
             }
@@ -290,6 +290,18 @@ struct PlayerShimmerText: View {
 
 // MARK: - Transport
 
+/// One SF Symbol treatment for transport across the mini and full players.
+struct TransportGlyph: View {
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: symbol)
+            .symbolRenderingMode(.monochrome)
+            .font(.system(size: size, weight: .semibold))
+    }
+}
+
 /// Previous, play/pause, next. `compact` is the landscape player on a phone.
 struct PlayerTransportRow: View {
     var isPlaying: Bool
@@ -302,17 +314,18 @@ struct PlayerTransportRow: View {
     var onPlayPause: () -> Void
     var onNext: () -> Void
 
+    @ViewBuilder
     var body: some View {
         let skip: CGFloat = compact ? 30 : 36
         let play: CGFloat = compact ? 40 : 50
         let touch: CGFloat = compact ? 64 : 84
-        HStack {
+        let row = HStack {
             Spacer(minLength: 0)
             Button {
                 Haptics.shared.play(.skipPrevious)
                 onPrevious()
             } label: {
-                Image(systemName: AppSymbol.previous).font(.system(size: skip)).frame(width: touch * 0.75, height: touch)
+                TransportGlyph(symbol: AppSymbol.previous, size: skip).frame(width: touch * 0.75, height: touch)
             }
             .disabled(!previousEnabled)
             .opacity(previousEnabled ? 1 : 0.3)
@@ -327,8 +340,7 @@ struct PlayerTransportRow: View {
                         Haptics.shared.play(isPlaying ? .pause : .resume)
                         onPlayPause()
                     } label: {
-                        Image(systemName: isPlaying ? AppSymbol.pause : AppSymbol.play)
-                            .font(.system(size: play))
+                        TransportGlyph(symbol: isPlaying ? AppSymbol.pause : AppSymbol.play, size: play)
                             .contentTransition(.symbolEffect(.replace))
                             .frame(width: touch, height: touch)
                     }
@@ -342,7 +354,7 @@ struct PlayerTransportRow: View {
                 Haptics.shared.play(.skipNext)
                 onNext()
             } label: {
-                Image(systemName: AppSymbol.next).font(.system(size: skip)).frame(width: touch * 0.75, height: touch)
+                TransportGlyph(symbol: AppSymbol.next, size: skip).frame(width: touch * 0.75, height: touch)
             }
             .disabled(!nextEnabled)
             .opacity(nextEnabled ? 1 : 0.3)
@@ -354,6 +366,12 @@ struct PlayerTransportRow: View {
         .foregroundStyle(.white)
         .animation(.easeOut(duration: 0.2), value: previousEnabled)
         .animation(.easeOut(duration: 0.2), value: nextEnabled)
+
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 12) { row }
+        } else {
+            row
+        }
     }
 }
 
@@ -361,11 +379,17 @@ struct PlayerTransportRow: View {
 struct PlayerGlyphButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(
-                Circle()
-                    .fill(Color.white.opacity(configuration.isPressed ? 0.12 : 0))
-                    .padding(6)
-            )
+            .background {
+                if #available(iOS 26.0, *) {
+                    Circle().fill(.clear)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .padding(6)
+                } else {
+                    Circle()
+                        .fill(Color.white.opacity(configuration.isPressed ? 0.12 : 0))
+                        .padding(6)
+                }
+            }
             .scaleEffect(configuration.isPressed ? 0.86 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
             .contentShape(Rectangle())
@@ -382,10 +406,10 @@ struct PlayerVolumeRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "speaker.fill")
+            Image(systemName: AppSymbol.speaker)
             PlayerSystemVolumeSlider(onDraggingChange: onDraggingChange)
                 .frame(height: 32)
-            Image(systemName: "speaker.wave.3.fill")
+            Image(systemName: AppSymbol.speakerLoud)
         }
         .font(.footnote)
         .foregroundStyle(.white.opacity(0.5))
@@ -470,9 +494,9 @@ final class CentredVolumeView: MPVolumeView {
 
 // MARK: - Round glyphs
 
-/// The translucent disc used for the like control and the menu. `active` brightens the disc rather
-/// than only the glyph: it sits on artwork of any colour, and a white icon on a white-ish sleeve
-/// has no tint change left to make.
+/// The translucent disc used by the Like control. `active` brightens the disc rather than only the
+/// glyph: it sits on artwork of any colour, and a white icon on a white-ish sleeve has no tint change
+/// left to make.
 struct PlayerCircleGlyph: View {
     let symbol: String
     var active = false
@@ -487,6 +511,20 @@ struct PlayerCircleGlyph: View {
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .animation(.easeOut(duration: 0.18), value: active)
+    }
+}
+
+/// An unadorned player glyph with a full-size tap target for the native More menu.
+struct PlayerPlainGlyph: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .semibold))
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }
 
@@ -595,13 +633,13 @@ struct PlayerActionRow: View {
 
     private var outputPill: some View {
         Pill {
-            PillSegment(symbol: "headphones", highlighted: false, width: 64, label: L10n.audioOutput) {
+            PillSegment(symbol: AppSymbol.headphones, highlighted: false, width: 64, label: L10n.audioOutput) {
                 Haptics.shared.play(.tap)
                 onOpenOutput()
             }
             .accessibilityIdentifier("nowPlaying.output")
             PillDivider()
-            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: 64,
+            PillSegment(symbol: AppSymbol.listenTogether, highlighted: party.inParty, width: 64,
                         trailing: party.inParty ? "\(party.members)" : nil,
                         label: party.inParty ? L10n.listenTogetherOpenCount(party.members) : L10n.listenTogetherOpen) {
                 Haptics.shared.play(.tap)
@@ -648,11 +686,20 @@ private struct BottomGlyph: View {
 private struct Pill<Content: View>: View {
     @ViewBuilder var content: Content
 
+    @ViewBuilder
     var body: some View {
-        HStack(spacing: 0) { content }
-            .frame(height: 44)
-            .background(Capsule().fill(Color.white.opacity(0.12)))
-            .clipShape(Capsule())
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 0) { content }
+                    .frame(height: 44)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            }
+        } else {
+            HStack(spacing: 0) { content }
+                .frame(height: 44)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
+                .clipShape(Capsule())
+        }
     }
 }
 
@@ -753,6 +800,7 @@ struct PlayerOutputCaption: View {
 /// seconds. With `enabled` off (or Reduce Motion on) it is a plain truncated line.
 struct PlayerMarqueeText: View {
     let text: String
+    var isExplicit = false
     var font: Font
     var color: Color = .white
     var enabled = true
@@ -771,10 +819,16 @@ struct PlayerMarqueeText: View {
 
     private var overflowing: Bool { textWidth > boxWidth + 0.5 && boxWidth > 0 }
     private var scrolls: Bool { enabled && !reduceMotion && overflowing }
+    private var titleLine: Text {
+        let title = Text(text).font(font).foregroundColor(color)
+        guard isExplicit else { return title }
+        return title + Text("\u{00A0}") + Text(Image(systemName: AppSymbol.explicit))
+            .font(.caption)
+            .foregroundColor(color.opacity(0.8))
+    }
 
     var body: some View {
-        Text(text)
-            .font(font)
+        titleLine
             .lineLimit(1)
             .hidden()
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -791,7 +845,7 @@ struct PlayerMarqueeText: View {
             }
             .overlay(alignment: .leading) {
                 if !scrolls {
-                    Text(text).font(font).foregroundStyle(color).lineLimit(1).truncationMode(.tail)
+                    titleLine.lineLimit(1).truncationMode(.tail)
                 }
             }
             .background {
@@ -801,7 +855,7 @@ struct PlayerMarqueeText: View {
                 }
             }
             .background {
-                Text(text).font(font).lineLimit(1).fixedSize().hidden()
+                titleLine.lineLimit(1).fixedSize().hidden()
                     .background(GeometryReader { proxy in
                         Color.clear.onAppear { textWidth = proxy.size.width }
                             .onChange(of: proxy.size.width) { _, width in textWidth = width }
@@ -811,7 +865,7 @@ struct PlayerMarqueeText: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(text)
             .onChange(of: overflowing, initial: true) { _, value in onOverflowChange(value) }
-            .task(id: "\(text)|\(scrolls)|\(textWidth)|\(startDelay)") {
+            .task(id: "\(text)|\(isExplicit)|\(scrolls)|\(textWidth)|\(startDelay)") {
                 offset = 0
                 guard scrolls else { return }
                 let travel = textWidth + Self.gap
@@ -830,6 +884,6 @@ struct PlayerMarqueeText: View {
     }
 
     private var line: some View {
-        Text(text).font(font).foregroundStyle(color).lineLimit(1).fixedSize()
+        titleLine.lineLimit(1).fixedSize()
     }
 }

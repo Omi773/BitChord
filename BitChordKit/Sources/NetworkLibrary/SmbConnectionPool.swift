@@ -63,19 +63,27 @@ public actor SmbConnectionPool {
     /// Runs `block` on the pooled session, reconnecting once when the wire
     /// died mid-flight.
     public func withSession<T>(_ block: (any SmbShareSession) async throws -> T) async throws -> T {
+        try Task.checkCancellation()
         // A failed connect (a wrong password, a missing share) is final: retrying it would
         // authenticate twice.
         let current = try await session()
         do {
-            return try await block(current)
+            let result = try await block(current)
+            try Task.checkCancellation()
+            return result
         } catch let error as SmbError {
             // Server answers are final.
             throw error
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            // A wrapped transport error must not turn cancellation into a reconnect attempt.
+            try Task.checkCancellation()
             await invalidate()
-            return try await block(session())
+            try Task.checkCancellation()
+            let replacement = try await session()
+            try Task.checkCancellation()
+            return try await block(replacement)
         }
     }
 }

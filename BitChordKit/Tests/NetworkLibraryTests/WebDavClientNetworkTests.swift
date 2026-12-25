@@ -1,6 +1,29 @@
 import BitChordTestSupport
+import Dispatch
 import XCTest
 @testable import NetworkLibrary
+
+private final class UploadProgressValues: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Int64] = []
+
+    func append(_ value: Int64) {
+        lock.lock()
+        stored.append(value)
+        lock.unlock()
+    }
+
+    var values: [Int64] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+}
+
+private final class UploadResponseGate: @unchecked Sendable {
+    let started = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+}
 
 /// WebDavClient over stubbed HTTP: exists/PUT/MKCOL/listLibrary and the
 /// auth header, mirroring the MockWebServer cases in WebDavTest.kt.
@@ -60,6 +83,76 @@ final class WebDavClientNetworkTests: XCTestCase {
         XCTAssertEqual(put.value(forHTTPHeaderField: "If-None-Match"), "*")
         XCTAssertEqual(put.value(forHTTPHeaderField: "Authorization"), "Basic dXNlcjpwYXNz")
         XCTAssertEqual(put.httpBody, Data("hello".utf8))
+    }
+
+    func testFilePutReportsProgressWhileBytesAreSent() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp3")
+        let bytes = Data(repeating: 7, count: 4 * 1_024 * 1_024)
+        try bytes.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        stub.register(host: "cloud.example.com", method: "PUT") { _ in .status(201) }
+        let progress = UploadProgressValues()
+
+        let result = try await client.putFile(
+            targetUrl: "https://cloud.example.com/Music/file.mp3",
+            fileURL: file,
+            mimeType: "audio/mpeg",
+            credentials: credentials,
+            overwrite: false,
+            onProgress: { progress.append($0) }
+        )
+
+        XCTAssertEqual(result, .uploaded)
+        XCTAssertEqual(progress.values.first, 0)
+        XCTAssertEqual(progress.values.last, Int64(bytes.count))
+    }
+
+    func testUploadDelegateForwardsIncrementalByteCounts() {
+        let session = URLSession(configuration: .ephemeral)
+        let request = URLRequest(url: URL(string: "https://cloud.example.com/upload")!)
+        let task = session.dataTask(with: request)
+        let progress = UploadProgressValues()
+        let delegate = WebDavUploadProgressDelegate { progress.append($0) }
+
+        delegate.urlSession(session, task: task, didSendBodyData: 2, totalBytesSent: 2, totalBytesExpectedToSend: 10)
+        delegate.urlSession(session, task: task, didSendBodyData: 5, totalBytesSent: 7, totalBytesExpectedToSend: 10)
+
+        XCTAssertEqual(progress.values, [2, 7])
+        session.invalidateAndCancel()
+    }
+
+    func testFilePutCancelsItsURLSessionRequest() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp3")
+        try Data(repeating: 9, count: 1_024 * 1_024).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let gate = UploadResponseGate()
+        stub.register(host: "cloud.example.com", method: "PUT") { _ in
+            gate.started.signal()
+            _ = gate.release.wait(timeout: .now() + 5)
+            return .status(201)
+        }
+        let upload = Task {
+            try await client.putFile(
+                targetUrl: "https://cloud.example.com/Music/cancelled.mp3",
+                fileURL: file,
+                mimeType: "audio/mpeg",
+                credentials: credentials,
+                overwrite: false
+            )
+        }
+        defer { gate.release.signal() }
+        XCTAssertEqual(gate.started.wait(timeout: .now() + 5), .success, "the stub should receive the upload")
+        upload.cancel()
+        do {
+            _ = try await upload.value
+            XCTFail("cancelling the caller should cancel the URLSession upload")
+        } catch is CancellationError {
+            // Expected.
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cancelled)
+        } catch {
+            XCTFail("unexpected cancellation error: \(error)")
+        }
     }
 
     func testPutConflictReadsAsAlreadyExists() async throws {

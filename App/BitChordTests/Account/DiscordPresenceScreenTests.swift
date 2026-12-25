@@ -26,6 +26,18 @@ final class DiscordPresenceScreenTests: XCTestCase {
         controller.tearDown()
     }
 
+    func testWebLoginTokenIsVerifiedBeforeItIsStored() {
+        let settings = makeAccountTestSettings()
+        let controller = DiscordLoginWebController()
+        let app = makeAccountTestApp(settings: settings)
+        let host = accountHostAndLayOut(DiscordLoginScreen(startsLoading: false, controller: controller,
+                                                           fetchUser: { _ in nil }).accountTestEnvironment(app))
+        controller.onTokenCaptured?("rejected-token")
+        accountWait(timeout: 0.2) { !settings.discordToken.isEmpty }
+        XCTAssertEqual(settings.discordToken, "", "a rejected or unreachable account is never marked connected")
+        _ = host
+    }
+
     func testAPastedTokenIsVerifiedBeforeItIsSaved() async {
         let settings = makeAccountTestSettings()
         let rejected = await DiscordTokenCheck.verifyAndSave("bad", settings: settings) { _ in nil }

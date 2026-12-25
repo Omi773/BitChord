@@ -23,6 +23,9 @@ struct DownloadsScreen: View {
     @State private var collections: [DownloadedCollection] = []
     @State private var loaded = false
     @State private var importing = false
+    @State private var isImportingFiles = false
+    @State private var importProgress: LocalImportProgress?
+    @State private var importTask: Task<Void, Never>?
     @State private var askedToImport = false
 
     var body: some View {
@@ -63,11 +66,88 @@ struct DownloadsScreen: View {
             openDebugTargets()
             #endif
         }
-        .localMusicFileImporter(isPresented: $importing)
+        .localMusicFileImporter(isPresented: $importing) { urls in
+            startImport(urls, service: service, context: context)
+        }
         .webDavConflictPrompt(context)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if importProgress != nil || context.isUploading {
+                VStack(spacing: 8) {
+                    if let progress = importProgress {
+                        DownloadsTransferProgress(title: importTitle(progress), fraction: progress.fraction,
+                                                  identifier: "downloads.importProgress") {
+                            importTask?.cancel()
+                        }
+                    }
+                    if context.isUploading {
+                        DownloadsTransferProgress(title: uploadTitle(context), fraction: uploadFraction(context),
+                                                  identifier: "downloads.uploadProgress") {
+                            context.cancelUpload()
+                        }
+                    }
+                }
+                .padding(.horizontal, AppTheme.gutter)
+                .padding(.bottom, 8)
+            }
+        }
+        .onDisappear { importTask?.cancel() }
         // A container: without this the screen identifier lands on every child and hides theirs.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.downloads.\(folder.rawValue)")
+    }
+
+    private func startImport(_ urls: [URL], service: DownloadsService, context: DownloadsContext) {
+        guard !isImportingFiles else { return }
+        isImportingFiles = true
+        importProgress = LocalImportProgress(totalFiles: urls.count)
+        importTask = Task {
+            let outcome = await service.importFiles(at: urls) { progress in
+                importProgress = progress
+            }
+            importTask = nil
+            importProgress = nil
+            isImportingFiles = false
+            // A cancelled batch says so even when a file was also skipped: what the user just did
+            // matters more than a file that was never going to come in.
+            if outcome.cancelled {
+                context.notify(DownloadsText.importCancelled, nil)
+            } else if let first = outcome.skipped.first {
+                context.notify("\(first.name): \(first.reason)", AppSymbol.error)
+            }
+        }
+    }
+
+    private func importTitle(_ progress: LocalImportProgress) -> String {
+        if progress.isScanning {
+            return DownloadsText.importScanning(progress.currentFile ?? "folder")
+        }
+        guard let name = progress.currentFile else { return DownloadsText.importPreparing }
+        let current = min(progress.completedFiles + 1, max(progress.totalFiles, 1))
+        return DownloadsText.importCopying(name, current: current, total: max(progress.totalFiles, 1))
+    }
+
+    private func uploadTitle(_ context: DownloadsContext) -> String {
+        if let id = context.uploadCurrentID, let title = context.uploadTitles[id] {
+            return DownloadsText.uploadProgress(title)
+        }
+        return L10n.uploadingSongCount(context.uploadTotal)
+    }
+
+    private func uploadFraction(_ context: DownloadsContext) -> Double? {
+        guard context.uploadTotal > 0 else { return nil }
+        var completed = 0.0
+        for id in context.uploadTitles.keys {
+            switch context.uploadStates[id] {
+            case .done, .failed, .skipped:
+                completed += 1
+            case .running(let fraction):
+                guard let fraction else { return nil }
+                completed += min(max(fraction, 0), 1)
+            case .queued, .cancelled, nil:
+                break
+            }
+        }
+        return min(completed / Double(context.uploadTotal), 1)
     }
 
     #if DEBUG
@@ -83,11 +163,42 @@ struct DownloadsScreen: View {
     #endif
 }
 
+private struct DownloadsTransferProgress: View {
+    let title: String
+    let fraction: Double?
+    let identifier: String
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("\(identifier).title")
+                if let fraction {
+                    ProgressView(value: fraction)
+                } else {
+                    ProgressView()
+                }
+            }
+            Button(L10n.cancel, action: onCancel)
+                .font(.footnote.weight(.semibold))
+                .accessibilityIdentifier("\(identifier).cancel")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 extension View {
     /// The Files picker that feeds Local Music (PORTING Q8's MediaStore replacement): audio files or
-    /// whole folders, copied into the library. Also for Settings' "Local music folder" row.
-    func localMusicFileImporter(isPresented: Binding<Bool>) -> some View {
-        modifier(LocalMusicFileImporter(isPresented: isPresented))
+    /// whole folders, copied into the library.
+    func localMusicFileImporter(isPresented: Binding<Bool>, onImport: @escaping ([URL]) -> Void = { _ in }) -> some View {
+        modifier(LocalMusicFileImporter(isPresented: isPresented, onImport: onImport))
     }
 
     /// Asks what to do when a WebDAV upload finds the name already taken (WebDavConflictAlert).
@@ -98,19 +209,12 @@ extension View {
 
 private struct LocalMusicFileImporter: ViewModifier {
     @Binding var isPresented: Bool
-    @Environment(AppModel.self) private var model
+    let onImport: ([URL]) -> Void
 
     func body(content: Content) -> some View {
         content.fileImporter(isPresented: $isPresented, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
-            let context = DownloadsContext.shared(for: model)
-            Task {
-                let outcome = await context.service.importFiles(at: urls)
-                // Nothing came in: say why (the first file's reason), since the list alone can't.
-                if outcome.imported.isEmpty, let first = outcome.skipped.first {
-                    context.notify("\(first.name): \(first.reason)", AppSymbol.error)
-                }
-            }
+            onImport(urls)
         }
     }
 }

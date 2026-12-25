@@ -62,17 +62,9 @@ struct HeldItemCard: View {
                     .artworkFrame(Self.cover, cornerRadius: AppTheme.artCorner)
                     .task(id: content.artwork) { await loadSharpCover() }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(content.title)
-                            .font(CollectionsType.title)
-                            .lineLimit(lineLimit)
-                        if content.isExplicit {
-                            Image(systemName: AppSymbol.explicit)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Explicit")
-                        }
-                    }
+                    titleLine
+                        .lineLimit(lineLimit)
+                        .accessibilityLabel(content.isExplicit ? "\(content.title), Explicit" : content.title)
                     // By position: a self-titled album repeats the artist's name.
                     ForEach(content.lines.prefix(2).indices, id: \.self) { index in
                         Text(content.lines[index])
@@ -91,6 +83,14 @@ struct HeldItemCard: View {
 
     /// One line each, as Apple Music; at accessibility sizes one line holds a word or two.
     private var lineLimit: Int { typeSize.isAccessibilitySize ? 2 : 1 }
+
+    private var titleLine: Text {
+        let title = Text(content.title).font(CollectionsType.title)
+        guard content.isExplicit else { return title }
+        return title + Text("\u{00A0}") + Text(Image(systemName: AppSymbol.explicit))
+            .font(.caption2)
+            .foregroundColor(.secondary)
+    }
 
     /// The card rung over the row's cover: at once when it is in memory, else faded in when it
     /// lands. The row's cover stays underneath throughout, so nothing flashes.

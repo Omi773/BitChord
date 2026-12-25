@@ -131,9 +131,11 @@ public enum SourceFormats {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(BitChordHTTP.UserAgent.addon, forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = AddonClient.callTimeout
+        request.timeoutInterval = AddonClient.manifestTimeout
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await withDeadline(AddonClient.manifestTimeout) {
+                try await session.data(for: request)
+            }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 200
             guard (200..<300).contains(status) else {
                 throw status >= 500 ? AddonError.unavailable("HTTP \(status)") : AddonError.rejected("HTTP \(status)")

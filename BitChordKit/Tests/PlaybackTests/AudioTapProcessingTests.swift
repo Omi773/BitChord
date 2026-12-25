@@ -10,8 +10,12 @@ import XCTest
 @MainActor
 final class AudioTapProcessingTests: EngineTestCase {
     override func setUp() async throws {
+        #if os(macOS)
+        throw XCTSkip("AVPlayer audio-tap integration requires the iOS audio render path")
+        #else
         try await super.setUp()
         AudioOutputStatus.shared.reset()
+        #endif
     }
 
     /// The engine publishes what it knows to the Audio Pipeline sheet: the render rate is the track's

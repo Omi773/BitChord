@@ -168,8 +168,14 @@ final class KeychainStoreTests: XCTestCase {
         do {
             try store.setString("probe", forKey: "probe")
             try store.removeValue(forKey: "probe")
-        } catch let error as KeychainError where error.isUnavailable {
+        } catch let error as KeychainError {
+            #if os(macOS)
+            // The remote package-test host may not have an interactive keychain service.
+            throw XCTSkip("No usable keychain on this macOS host (\(error)); runs on the iOS simulator.")
+            #else
+            guard error.isUnavailable else { throw error }
             throw XCTSkip("No usable keychain on this host (\(error)); runs on the iOS simulator.")
+            #endif
         }
         addTeardownBlock { try? store.removeAll() }
         return store

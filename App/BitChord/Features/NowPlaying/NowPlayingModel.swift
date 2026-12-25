@@ -12,7 +12,7 @@ import Theming
 /// attached under the full-screen player and can't show over it, so one the app asks for while the
 /// player is up (the song menu's "Add to playlist" and "Lyrics offset") is shown here as `.app`.
 enum NowPlayingSheet: Identifiable, Hashable {
-    case output, pipeline, songActions, lyricsProvider, lyricsShare
+    case output, pipeline, songActions, sleepTimer, lyricsProvider, lyricsShare
     case app(AppSheet)
 
     var id: String {
@@ -20,6 +20,7 @@ enum NowPlayingSheet: Identifiable, Hashable {
         case .output: return "output"
         case .pipeline: return "pipeline"
         case .songActions: return "songActions"
+        case .sleepTimer: return "sleepTimer"
         case .lyricsProvider: return "lyricsProvider"
         case .lyricsShare: return "lyricsShare"
         case .app(let sheet): return "app.\(sheet.id)"
@@ -32,6 +33,7 @@ enum NowPlayingSheet: Identifiable, Hashable {
         case "output": self = .output
         case "pipeline": self = .pipeline
         case "songActions": self = .songActions
+        case "sleepTimer": self = .sleepTimer
         case "lyricsProvider": self = .lyricsProvider
         case "lyricsShare": self = .lyricsShare
         default: return nil
@@ -68,6 +70,8 @@ final class NowPlayingModel {
     /// Stands in until the app's is attached (previews, tests that host a part on its own).
     @ObservationIgnored private let unattached = LyricsSession()
     var party = PlayerPartyBadge()
+    /// Current system or in-app reduced-motion preference, supplied by the player view.
+    var reduceMotion = false
     var outputs: [AudioRouting.Device] = []
     /// Until when the menu glyph shows the undo arrow after a quality upgrade.
     var revertCueUntil: Date?
@@ -125,7 +129,7 @@ final class NowPlayingModel {
         // VoiceOver reaches none of the ways back (a scroll's travel, the lower-half tap), so under
         // it the deck stays where the transport can be reached, however the hide was asked for.
         guard open || !UIAccessibility.isVoiceOverRunning else { return }
-        withAnimation(NowPlayingMotion.collapse) { panes.lyricsControlsOpen = open }
+        withAnimation(NowPlayingMotion.collapse(reduceMotion: reduceMotion)) { panes.lyricsControlsOpen = open }
     }
 
     /// Present when you arrive, out of the way once you are reading: left alone for

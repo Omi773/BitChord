@@ -134,6 +134,53 @@ final class WebDavUploadsTests: XCTestCase {
         XCTAssertEqual(summary.failed, 1)
     }
 
+    func testARecoverableServerFailureDoesNotStopTheRestOfTheBatch() async throws {
+        stub.register(host: "cloud.example.com", method: "HEAD") { request in
+            request.url?.path.contains("First") == true ? .status(500) : .status(404)
+        }
+        stub.register(host: "cloud.example.com", method: "PUT") { _ in .status(201) }
+        let first = try item(id: "first", title: "First", artist: "A", file: "a.mp3")
+        let second = try item(id: "second", title: "Second", artist: "A", file: "b.mp3")
+        let uploader = uploads()
+
+        let summary = await uploader.upload([first, second])
+
+        XCTAssertEqual(summary.failed, 1)
+        XCTAssertEqual(summary.uploaded, 1)
+        let states = await uploader.states()
+        guard case .failed(let message) = states[first.id] else { return XCTFail("first track should retain its error") }
+        XCTAssertTrue(message.contains("500"), message)
+        XCTAssertEqual(states[second.id], .done)
+    }
+
+    func testCancellationDuringConflictStopsTheCurrentTrackAndRemainingQueue() async throws {
+        stub.register(host: "cloud.example.com", method: "HEAD") { _ in .status(200) }
+        let uploader = uploads()
+        let first = try item(id: "first", title: "First", artist: "A", file: "a.mp3")
+        let second = try item(id: "second", title: "Second", artist: "A", file: "b.mp3")
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let upload = Task {
+            await uploader.upload([first, second]) { _ in
+                signal.yield(())
+                try? await Task.sleep(for: .seconds(30))
+                return WebDavUploads.Resolution(choice: .skip)
+            }
+        }
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        upload.cancel()
+        let summary = await upload.value
+
+        XCTAssertTrue(summary.cancelled)
+        XCTAssertEqual(summary.skipped, 0)
+        XCTAssertEqual(summary.failed, 0)
+        XCTAssertEqual(stub.requests.filter { $0.httpMethod == "HEAD" }.count, 1)
+        XCTAssertEqual(stub.requests.filter { $0.httpMethod == "PUT" }.count, 0)
+        let states = await uploader.states()
+        XCTAssertEqual(states[first.id], .cancelled)
+        XCTAssertNil(states[second.id], "items after cancellation must not be left queued")
+    }
+
     func testStateUpdatesStream() async throws {
         stub.register(host: "cloud.example.com", method: "HEAD") { _ in .status(404) }
         stub.register(host: "cloud.example.com", method: "PUT") { _ in .status(201) }
@@ -155,6 +202,24 @@ final class WebDavUploadsTests: XCTestCase {
         let finished = await summary
         XCTAssertEqual(finished.uploaded, 1)
         XCTAssertTrue(sawDone)
+    }
+
+    func testStateUpdatesReportAByteFractionForFileUploads() async throws {
+        stub.register(host: "cloud.example.com", method: "HEAD") { _ in .status(404) }
+        stub.register(host: "cloud.example.com", method: "PUT") { _ in .status(201) }
+        let file = try localFile(named: "fraction.mp3", contents: String(repeating: "a", count: 4 * 1_024 * 1_024))
+        let item = WebDavUploads.UploadItem(id: "fraction", fileURL: file, title: "Fraction", artist: "A")
+        let uploader = uploads()
+        let stream = await uploader.stateUpdates()
+        async let summary = uploader.upload([item])
+        var sawFraction = false
+        for await states in stream {
+            if case .running(let fraction)? = states[item.id], fraction != nil { sawFraction = true }
+            if states[item.id]?.isDone == true { break }
+        }
+        let finished = await summary
+        XCTAssertEqual(finished.uploaded, 1)
+        XCTAssertTrue(sawFraction)
     }
 
     func testSummaryMessage() {

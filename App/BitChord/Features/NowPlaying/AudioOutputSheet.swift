@@ -16,7 +16,7 @@ struct AudioOutputSheet: View {
     let makePipeline: () -> AudioPipeline
     var isPlaying = false
 
-    @State private var pipeline: PlayerPipelineSnapshot?
+    @State private var showingPipeline = false
 
     var body: some View {
         // Android's PlayerDrawer: a grab handle, a bold title, the rows; dragged down to put away.
@@ -40,7 +40,7 @@ struct AudioOutputSheet: View {
                 SystemVolumeRow()
                 Spacer().frame(height: 0)
                 PipelineRow(summary: AudioOutputStatus.shared.current.summary) {
-                    pipeline = PlayerPipelineSnapshot(pipeline: makePipeline())
+                    showingPipeline = true
                 }
             }
             .padding(.horizontal, 16)
@@ -49,8 +49,11 @@ struct AudioOutputSheet: View {
         }
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(26)
-        .sheet(item: $pipeline) { snapshot in
-            AudioPipelineSheet(pipeline: snapshot.pipeline, isPlaying: isPlaying)
+        .onAppear {
+            _ = AudioOutputStatus.shared.refreshFromAudioSessionInBackground()
+        }
+        .sheet(isPresented: $showingPipeline) {
+            AudioPipelineSheet(makePipeline: makePipeline, isPlaying: isPlaying)
                 .presentationDetents([.large])
                 .presentationBackground(.ultraThinMaterial)
                 // White-on-material like the sheet it opens from, whatever the system appearance.
@@ -141,7 +144,7 @@ private struct PipelineRow: View {
             action()
         }) {
             HStack(spacing: 13) {
-                Image(systemName: "waveform")
+                Image(systemName: AppSymbol.waveform)
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(width: 40, height: 40)
@@ -176,7 +179,7 @@ private struct PipelineRow: View {
 private struct SystemVolumeRow: View {
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "speaker.wave.2.fill")
+            Image(systemName: AppSymbol.speakerMedium)
                 .font(.body)
                 .foregroundStyle(.white.opacity(0.6))
                 .accessibilityHidden(true)

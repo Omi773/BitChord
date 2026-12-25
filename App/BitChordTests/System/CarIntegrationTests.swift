@@ -1,5 +1,6 @@
 import BitChordCore
 import CarPlay
+import PlaybackQueue
 import XCTest
 @testable import BitChord
 
@@ -183,6 +184,80 @@ final class CarIntegrationTests: XCTestCase {
         XCTAssertEqual(CarPlayCoordinator.upNextWindow(count: 200, current: 150, limit: 12), 150..<162)
         XCTAssertEqual(CarPlayCoordinator.upNextWindow(count: 200, current: 195, limit: 12), 188..<200)
         XCTAssertEqual(CarPlayCoordinator.upNextWindow(count: 0, current: 0, limit: 12), 0..<0)
+    }
+
+    func testUpNextRefreshesAndTapsFollowQueueEntriesAfterReorder() async throws {
+        let harness = PlayerHarness(test: self)
+        let songs = try (1...3).map { try harness.song("upnext-reorder-\($0)") }
+        harness.player.play(songs, startAt: 0)
+        await waitUntil("the first queue item is playing") { harness.engine.isPlaying }
+        let coordinator = CarPlayCoordinator(library: CarLibrary(source: FakeCarSource()), player: harness.player, isPinnedToOriginal: { _ in false })
+        let template = coordinator.makeUpNextTemplate()
+        let originalRows = try XCTUnwrap(template.sections.first?.items as? [CPListItem])
+        XCTAssertEqual(originalRows.compactMap(\.text), songs.map(\.title))
+
+        XCTAssertEqual(harness.player.move(from: 2, to: 1), .done)
+        let reorderedTitles = [songs[0], songs[2], songs[1]].map(\.title)
+        await waitUntil("Up Next reflects the queue reorder") {
+            (template.sections.first?.items as? [CPListItem])?.compactMap(\.text) == reorderedTitles
+        }
+
+        let selected = try XCTUnwrap(originalRows.first { $0.text == songs[2].title })
+        let handler = try XCTUnwrap(selected.handler)
+        var completed = false
+        handler(selected) { completed = true }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(harness.player.currentSong?.videoId, songs[2].videoId,
+                       "the row keeps its queue-entry identity after moving to a new index")
+    }
+
+    func testUpNextRemovesDeletedRowsAndIgnoresTheirStaleSelection() async throws {
+        let harness = PlayerHarness(test: self)
+        let songs = try (1...3).map { try harness.song("upnext-remove-\($0)") }
+        harness.player.play(songs, startAt: 0)
+        await waitUntil("the first queue item is playing") { harness.engine.isPlaying }
+        let coordinator = CarPlayCoordinator(library: CarLibrary(source: FakeCarSource()), player: harness.player, isPinnedToOriginal: { _ in false })
+        let template = coordinator.makeUpNextTemplate()
+        let originalRows = try XCTUnwrap(template.sections.first?.items as? [CPListItem])
+        let removedRow = originalRows[1]
+        XCTAssertEqual(harness.player.remove(at: 1), .done)
+
+        let remainingTitles = [songs[0], songs[2]].map(\.title)
+        await waitUntil("Up Next drops the removed row") {
+            (template.sections.first?.items as? [CPListItem])?.compactMap(\.text) == remainingTitles
+        }
+
+        let handler = try XCTUnwrap(removedRow.handler)
+        handler(removedRow) {}
+        XCTAssertEqual(harness.player.currentSong?.videoId, songs[0].videoId,
+                       "a stale row no longer jumps to whatever took its old index")
+    }
+
+    func testUpNextDisablesRowsAndIgnoresSelectionWhileHostLocksControls() async throws {
+        let harness = PlayerHarness(test: self)
+        let songs = try ["upnext-lock-a", "upnext-lock-b", "upnext-lock-c"].map { try harness.song($0) }
+        harness.player.play(songs, startAt: 0)
+        await waitUntil("the first queue item is playing") { harness.engine.isPlaying }
+        let coordinator = CarPlayCoordinator(library: CarLibrary(source: FakeCarSource()), player: harness.player, isPinnedToOriginal: { _ in false })
+        let template = coordinator.makeUpNextTemplate()
+        let originalRows = try XCTUnwrap(template.sections.first?.items as? [CPListItem])
+        XCTAssertTrue(originalRows.allSatisfy { $0.isEnabled })
+
+        harness.queue.party = AutoplayPartyContext(code: "CAR", yourMemberId: "listener", members: [],
+                                                   hostOnlyControl: true, controlsLocked: true)
+        await waitUntil("the host lock disables the rows") {
+            (template.sections.first?.items as? [CPListItem])?.allSatisfy { !$0.isEnabled } == true
+        }
+
+        let staleSelection = try XCTUnwrap(originalRows.last)
+        let handler = try XCTUnwrap(staleSelection.handler)
+        handler(staleSelection) {}
+        XCTAssertEqual(harness.player.currentSong?.videoId, songs[0].videoId, "a locked listener cannot jump from a stale row handler")
+
+        harness.queue.party = .solo
+        await waitUntil("the rows re-enable after the host lock is released") {
+            (template.sections.first?.items as? [CPListItem])?.allSatisfy { $0.isEnabled } == true
+        }
     }
 
     func testNowPlayingCarriesFavoriteShuffleRadioAndRevert() {

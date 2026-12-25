@@ -72,7 +72,10 @@ struct SearchField: View {
                     // focusRequester.requestFocus() + keyboardController.show()).
                     focus.wrappedValue = true
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: AppSymbol.clear)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.clearSearch)

@@ -89,7 +89,7 @@ struct SongRow: View {
         if let number {
             ZStack {
                 if isCurrent {
-                    Image(systemName: "waveform")
+                    Image(systemName: AppSymbol.waveform)
                         .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
                         .foregroundStyle(Color.accentColor)
                 } else {
@@ -105,7 +105,7 @@ struct SongRow: View {
                 .overlay {
                     if isCurrent {
                         RoundedRectangle(cornerRadius: AppTheme.artCorner, style: .continuous).fill(.black.opacity(0.35))
-                        Image(systemName: "waveform")
+                        Image(systemName: AppSymbol.waveform)
                             .foregroundStyle(.white)
                             .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
                     }
@@ -122,18 +122,18 @@ struct ExplicitSongTitle: View {
     var color: Color = .primary
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(song.title)
-                .font(font)
-                .foregroundStyle(color)
-                .lineLimit(1)
-            if song.isExplicit == true {
-                Image(systemName: AppSymbol.explicit)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Explicit")
-            }
-        }
+        titleLine
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(song.isExplicit == true ? "\(song.title), Explicit" : song.title)
+    }
+
+    private var titleLine: Text {
+        let title = Text(song.title).font(font).foregroundColor(color)
+        guard song.isExplicit == true else { return title }
+        return title + Text("\u{00A0}") + Text(Image(systemName: AppSymbol.explicit))
+            .font(.caption2)
+            .foregroundColor(.secondary)
     }
 }
 

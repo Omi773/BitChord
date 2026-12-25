@@ -17,6 +17,30 @@ final class SourcesScreenModelTests: XCTestCase {
 
     // MARK: Add-on sources
 
+    func testExpandedAddonDetailsRefreshManifestAndConnectionStateInPlace() async {
+        let config = SourceConfig(id: "addon-1", kind: .addon, label: "Music source", baseUrl: "https://addon.test/token")
+        let registry = makeSettingsTestRegistry([config])
+        SettingsStubURLProtocol.reply("addon.test/token/manifest.json", json: #"{"id":"test","name":"Music source","version":"1.0","resources":["search","stream"]}"#)
+        let model = SourcesModel(registry: registry)
+
+        await model.refreshHealth()
+
+        XCTAssertEqual(model.addonDetails[config.id]?.manifest?.version, "1.0")
+        XCTAssertEqual(model.health[config.id], .ok(detail: "Music source v1.0"))
+        XCTAssertEqual(registry.config(config.id)?.baseUrl, config.baseUrl)
+        let order = registry.configs.map(\.id)
+
+        SettingsStubURLProtocol.reply("addon.test/token/manifest.json", json: #"{"id":"test","name":"Music source","version":"2.0","resources":["search"]}"#)
+        await model.refreshAddon(config.id)
+
+        XCTAssertEqual(model.addonDetails[config.id]?.manifest?.version, "2.0", "refresh bypasses the prior manifest cache")
+        XCTAssertEqual(model.addonDetails[config.id]?.manifest?.resources, ["search"])
+        XCTAssertEqual(model.health[config.id], .ok(detail: "Music source v2.0"))
+        XCTAssertEqual(registry.configs.map(\.id), order, "refresh does not reorder sources")
+        XCTAssertEqual(registry.config(config.id)?.baseUrl, config.baseUrl, "credentials remain in the configured URL")
+        XCTAssertFalse(model.refreshingAddons.contains(config.id))
+    }
+
     func testAddingAnAddonTestsItThenSavesItUnderItsOwnName() async {
         SettingsStubURLProtocol.reply("addon.test/manifest.json", json: manifest)
         let registry = makeSettingsTestRegistry()

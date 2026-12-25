@@ -21,9 +21,8 @@ final class NetworkLibraryScreenTests: XCTestCase {
         ])
         let pool = SmbConnectionPool(credentials: nas, factory: MemorySmbFactory(share: share))
         let repository = SmbRepository(credentials: nas, client: SmbClient(credentials: nas, pool: pool))
-        let state = await NetworkListing.state(isConfigured: repository.isConfigured, emptyMessage: L10n.smbEmpty,
-                                               songs: { await repository.getSongs() },
-                                               probe: { try await repository.testConnection() })
+        let state = try await NetworkListing.state(isConfigured: repository.isConfigured, emptyMessage: L10n.smbEmpty,
+                                                   listing: { try await repository.getSongs() })
         let songs = try XCTUnwrap(state.value, "\(state)")
         XCTAssertEqual(songs.count, 1, "only audio files are rows")
         let flac = songs[0]
@@ -37,25 +36,42 @@ final class NetworkLibraryScreenTests: XCTestCase {
     }
 
     /// A share that refuses the login isn't an empty share: the page names the cause.
-    func testAnSmbLoginFailureIsReportedRatherThanAnEmptyShare() async {
+    func testAnSmbLoginFailureIsReportedRatherThanAnEmptyShare() async throws {
         let pool = SmbConnectionPool(credentials: nas, factory: MemorySmbFactory(failure: SmbError.transport("Access denied")))
         let repository = SmbRepository(credentials: nas, client: SmbClient(credentials: nas, pool: pool))
-        let state = await NetworkListing.state(isConfigured: true, emptyMessage: L10n.smbEmpty,
-                                               songs: { await repository.getSongs() },
-                                               probe: { try await repository.testConnection() })
+        let state = try await NetworkListing.state(isConfigured: true, emptyMessage: L10n.smbEmpty,
+                                                   listing: { try await repository.getSongs() })
         guard case .error(let message) = state else { return XCTFail("\(state)") }
         XCTAssertNotEqual(message, L10n.smbEmpty)
         XCTAssertTrue(message.contains("Access denied"), message)
 
-        let unconfigured = await NetworkListing.state(isConfigured: false, emptyMessage: L10n.webdavEmpty,
-                                                      songs: { XCTFail("not listed"); return [] }, probe: {})
+        let unconfigured = try await NetworkListing.state(isConfigured: false, emptyMessage: L10n.webdavEmpty,
+                                                          listing: { XCTFail("not listed"); return [] })
         guard case .error(let empty) = unconfigured else { return XCTFail("\(unconfigured)") }
         XCTAssertEqual(empty, L10n.webdavEmpty)
 
-        let reachableButEmpty = await NetworkListing.state(isConfigured: true, emptyMessage: L10n.webdavEmpty,
-                                                           songs: { [] }, probe: {})
+        let reachableButEmpty = try await NetworkListing.state(isConfigured: true, emptyMessage: L10n.webdavEmpty,
+                                                               listing: { [] })
         guard case .error(let emptyServer) = reachableButEmpty else { return XCTFail("\(reachableButEmpty)") }
         XCTAssertEqual(emptyServer, L10n.webdavEmpty)
+    }
+
+    func testCancelledNetworkListingIsNotConvertedIntoAnEmptyLibrary() async {
+        let load = Task {
+            try await NetworkListing.state(isConfigured: true, emptyMessage: "empty", listing: {
+                try Task.checkCancellation()
+                return []
+            })
+        }
+        load.cancel()
+        do {
+            _ = try await load.value
+            XCTFail("a superseded listing must remain cancelled")
+        } catch is CancellationError {
+            // Expected.
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
     }
 
     /// Render smoke test: the WebDAV page lists the server's tracks under the same tabs, and an

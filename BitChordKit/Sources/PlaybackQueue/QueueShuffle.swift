@@ -26,9 +26,8 @@ public enum QueueShuffle {
     public static let randomShuffler: Shuffler = { $0.shuffled() }
 
     /// The order a queue should go in when it is started while shuffle is on: the track the user
-    /// picked leads, the user queue follows untouched, then the context and AutoPlay sections each
-    /// at random. Returns the ordered queue and the pre-shuffle order (entry ids) that turning
-    /// shuffle off restores.
+    /// picked leads, pinned tracks and the remaining user queue follow untouched, then unpinned
+    /// context and AutoPlay sections each go at random. Returns the ordered queue and pre-shuffle ids.
     public static func startingOrder(
         _ songs: [Song],
         startIndex: Int,
@@ -38,10 +37,12 @@ public enum QueueShuffle {
         let start = min(max(startIndex, 0), songs.count - 1)
         let original = songs.map(\.shuffleIdentity)
         let rest = songs.enumerated().filter { $0.offset != start }.map(\.element)
-        let userQueue = rest.filter { $0.queueTier == .userQueue }
-        let context = rest.filter { $0.queueTier == .context }
-        let autoplay = rest.filter { $0.queueTier == .autoplay }
+        let pinned = rest.filter(\.queuePinned)
+        let userQueue = rest.filter { !$0.queuePinned && $0.queueTier == .userQueue }
+        let context = rest.filter { !$0.queuePinned && $0.queueTier == .context }
+        let autoplay = rest.filter { !$0.queuePinned && $0.queueTier == .autoplay }
         let queue = [songs[start]]
+            + pinned
             + userQueue
             + shuffler(Array(context.indices)).map { context[$0] }
             + shuffler(Array(autoplay.indices)).map { autoplay[$0] }
@@ -49,12 +50,14 @@ public enum QueueShuffle {
     }
 
     /// Where each upcoming slot's new occupant stands now, as indices into `upcoming`, for turning
-    /// shuffle on: USER_QUEUE in place at the front, then CONTEXT shuffled, then AUTOPLAY shuffled.
+    /// shuffle on: pinned in place order, then unpinned USER_QUEUE, CONTEXT and AUTOPLAY shuffled by tier.
     public static func shuffledOrder(upcoming: [Song], shuffler: Shuffler = randomShuffler) -> [Int] {
-        let user = upcoming.indices.filter { upcoming[$0].queueTier == .userQueue }
-        let context = upcoming.indices.filter { upcoming[$0].queueTier == .context }
-        let autoplay = upcoming.indices.filter { upcoming[$0].queueTier == .autoplay }
-        return user
+        let pinned = upcoming.indices.filter { upcoming[$0].queuePinned }
+        let user = upcoming.indices.filter { !upcoming[$0].queuePinned && upcoming[$0].queueTier == .userQueue }
+        let context = upcoming.indices.filter { !upcoming[$0].queuePinned && upcoming[$0].queueTier == .context }
+        let autoplay = upcoming.indices.filter { !upcoming[$0].queuePinned && upcoming[$0].queueTier == .autoplay }
+        return pinned
+            + user
             + avoidIdentityShuffle(original: context, shuffled: shuffledSection(context, shuffler))
             + avoidIdentityShuffle(original: autoplay, shuffled: shuffledSection(autoplay, shuffler))
     }
@@ -109,9 +112,11 @@ public enum QueueShuffle {
 
     /// `order` with the sections strictly maintained: USER_QUEUE, then CONTEXT, then AUTOPLAY.
     public static func sectioned(_ order: [Int], upcoming: [Song]) -> [Int] {
-        order.filter { upcoming[$0].queueTier == .userQueue }
-            + order.filter { upcoming[$0].queueTier == .context }
-            + order.filter { upcoming[$0].queueTier == .autoplay }
+        let pinned = upcoming.indices.filter { upcoming[$0].queuePinned }
+        return pinned
+            + order.filter { !upcoming[$0].queuePinned && upcoming[$0].queueTier == .userQueue }
+            + order.filter { !upcoming[$0].queuePinned && upcoming[$0].queueTier == .context }
+            + order.filter { !upcoming[$0].queuePinned && upcoming[$0].queueTier == .autoplay }
     }
 
     /// Where playback starts in a newly started queue: the selected track is moved to the head

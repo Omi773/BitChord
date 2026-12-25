@@ -152,6 +152,30 @@ struct LyricsPanel: View {
     }
 }
 
+enum LyricsSearch {
+    static func matchingIndices(in lines: [LyricLine], query: String) -> [Int] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return lines.indices.filter { !$0.isGap } }
+        return lines.indices.filter { !lines[$0].isGap && lines[$0].text.localizedCaseInsensitiveContains(query) }
+    }
+
+    static func highlighted(_ text: String, query: String) -> Text {
+        var value = AttributedString(text)
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return Text(value) }
+        var searchStart = text.startIndex
+        while searchStart < text.endIndex,
+              let range = text.range(of: query, options: .caseInsensitive, range: searchStart..<text.endIndex),
+              let lower = AttributedString.Index(range.lowerBound, within: value),
+              let upper = AttributedString.Index(range.upperBound, within: value) {
+            value[lower..<upper].foregroundColor = .black
+            value[lower..<upper].backgroundColor = .yellow
+            searchStart = range.upperBound
+        }
+        return Text(value)
+    }
+}
+
 /// Feeds the player's position reports into a lyric clock (the panel's and the strip's). Its own
 /// view so the 4×-a-second position tick re-renders this and nothing else. It also hands the
 /// clock a direct line to the player, so the clock can re-sync the moment frames resume instead
@@ -227,12 +251,17 @@ struct LyricsPanelContent: View {
     @Environment(LyricsShareController.self) private var share: LyricsShareController?
     @Environment(PlayerController.self) private var player: PlayerController?
     @State private var model = LyricsPanelModel()
+    @State private var favoriteLines = FavoriteLyricLinesStore.shared
+    @State private var searchQuery = ""
+    @State private var searchActive = false
 
     var body: some View {
         let picking = share?.picking ?? false
         ZStack(alignment: .bottom) {
             if lines.isEmpty {
                 emptyState
+            } else if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                searchResults
             } else {
                 LyricsList(
                     model: model,
@@ -242,9 +271,9 @@ struct LyricsPanelContent: View {
                     playing: isPlaying && chrome.active,
                     blurEnabled: settings.lyricsBlur && !settings.reduceDynamicBlur,
                     glowing: !reduceMotion && !settings.reduceDynamicBlur && settings.lyricsBlur,
-                    rises: !systemReduceMotion,
+                    rises: !reduceMotion,
                     reduceMotion: reduceMotion,
-                    systemReduceMotion: systemReduceMotion,
+                    systemReduceMotion: reduceMotion,
                     particleTrigger: reduceMotion ? 0 : translation.transition,
                     picking: picking,
                     picks: share?.picks ?? [],
@@ -253,6 +282,11 @@ struct LyricsPanelContent: View {
                     onToggle: { refused(share?.toggle($0) ?? false) },
                     onSeek: onSeek
                 )
+            }
+            if chrome.active && chrome.controlsOpen && !picking {
+                lyricsSearchControl
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .zIndex(2)
             }
             LyricsTranslationDiscs(translation: translation, hasLyrics: !lines.isEmpty,
                                    shown: chrome.active && chrome.controlsOpen && !picking)
@@ -278,9 +312,82 @@ struct LyricsPanelContent: View {
         .accessibilityIdentifier("lyrics.panel")
     }
 
-    /// Either setting turns off the glow, the particles and the sub-lyric reveal. Only iOS's own
-    /// Reduce Motion changes how the page moves: Android's "Reduce animation" leaves the scroll,
-    /// fades, blur and scale running, and iOS's setting swaps the travel for a short ease.
+    private var focusedLyricLine: LyricLine? {
+        guard lines.indices.contains(model.focusLine), !lines[model.focusLine].isGap else { return nil }
+        return lines[model.focusLine]
+    }
+
+    private var lyricsSearchControl: some View {
+        HStack(spacing: 10) {
+            if searchActive {
+                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.65))
+                TextField(L10n.searchLyrics, text: $searchQuery)
+                    .font(.subheadline).foregroundStyle(.white)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("lyrics.searchField")
+                if !searchQuery.isEmpty {
+                    Button { searchQuery = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.65)) }
+                        .accessibilityLabel(L10n.clearSearch)
+                }
+                Button(L10n.done) { searchActive = false; searchQuery = "" }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+            } else {
+                Spacer()
+                if let line = focusedLyricLine, let song = player?.currentSong {
+                    let saved = favoriteLines.contains(songId: song.videoId, timeMs: line.timeMs > 0 ? line.timeMs : nil, text: line.text)
+                    Button {
+                        favoriteLines.toggle(song: song, line: line)
+                    } label: {
+                        Image(systemName: saved ? "bookmark.fill" : "bookmark")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
+                    }
+                    .accessibilityLabel(saved ? L10n.removeFavoriteLyric : L10n.saveFavoriteLyric)
+                    .accessibilityIdentifier("lyrics.favoriteLine")
+                }
+                Button { searchActive = true } label: {
+                    Image(systemName: "magnifyingglass").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel(L10n.searchLyrics)
+                .accessibilityIdentifier("lyrics.search")
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 44)
+        .background(.black.opacity(searchActive ? 0.75 : 0)).clipShape(Capsule())
+        .padding(.horizontal, LyricsPanelMetrics.gutter).padding(.top, 4)
+    }
+
+    private var searchResults: some View {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = lines.indices.filter { !lines[$0].isGap && lines[$0].text.localizedCaseInsensitiveContains(query) }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if matches.isEmpty {
+                    Text(L10n.noLyricsSearchResults).font(.subheadline).foregroundStyle(.white.opacity(0.65))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 72)
+                }
+                ForEach(matches, id: \.self) { index in
+                    Button {
+                        searchQuery = ""
+                        searchActive = false
+                        model.browsing = false
+                        seek(to: lines[index].timeMs)
+                    } label: {
+                        LyricsSearch.highlighted(lines[index].text, query: query)
+                            .font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
+                            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 10).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("lyrics.searchResult")
+                }
+            }
+            .padding(.horizontal, LyricsPanelMetrics.gutter).padding(.top, 58).padding(.bottom, 60)
+        }
+        .accessibilityIdentifier("lyrics.searchResults")
+    }
+
+    /// Either setting uses the calmer lyric handover, and turns off glow, particles and the sub-lyric reveal.
     private var reduceMotion: Bool { settings.reduceAnimation || systemReduceMotion }
 
     /// A line that will not fit on the card says so for itself, the way every other refusal in this
@@ -455,7 +562,7 @@ private struct LyricsList: View {
         let gap = model.lines.indices.contains(focus) && model.lines[focus].isGap ? focus : nil
         guard chrome.active, model.isSynced, !model.browsing, !picking, model.lines.indices.contains(focus), viewportHeight > 0 else {
             // No move to ride on: the break still opens and closes, on its own.
-            if gap != openGap { withAnimation(LyricMotion.settle) { openGap = gap } }
+            if gap != openGap { withAnimation(LyricMotion.handover(reduceMotion: reduceMotion)) { openGap = gap } }
             return
         }
         // An animated scrollTo issued while the last one is still running is lost: the page
@@ -474,7 +581,7 @@ private struct LyricsList: View {
         let move = min(LyricFocus.scrollLeadMs(model.lines, positionMs: clock.positionMs), LyricFocus.moveMs)
         let motion = LyricMotion.follow(
             placed: placedTrack == trackKey,
-            systemReduceMotion: systemReduceMotion,
+            reduceMotion: systemReduceMotion,
             rowOnScreen: visibleRows.contains(focus),
             leadMs: catchingUp
                 ? LyricMotion.catchUpMs(lineStartMs: model.lines[focus].timeMs, positionMs: clock.positionMs, runUpMs: move)
@@ -1016,6 +1123,10 @@ private struct LyricsTranslationDiscs: View {
     let translation: LyricsTranslationController
     let hasLyrics: Bool
     let shown: Bool
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private var reduceMotion: Bool { settings.reduceAnimation || systemReduceMotion }
 
     var body: some View {
         HStack {
@@ -1023,18 +1134,20 @@ private struct LyricsTranslationDiscs: View {
                 kind: .romanize,
                 state: translation.romanizationState,
                 showing: translation.showingRomanization,
-                enabled: shown && hasLyrics
+                enabled: shown && hasLyrics,
+                reduceMotion: reduceMotion
             ) { toggle(translation.romanizationState) { translation.toggleRomanization() } }
             Spacer()
             LyricsTranslationDisc(
                 kind: .translate,
                 state: translation.translationState,
                 showing: translation.showingTranslation,
-                enabled: shown && hasLyrics
+                enabled: shown && hasLyrics,
+                reduceMotion: reduceMotion
             ) { toggle(translation.translationState) { translation.toggleTranslation() } }
         }
         .opacity(shown ? 1 : 0)
-        .animation(.easeOut(duration: shown ? 0.22 : 0.16), value: shown)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: shown ? 0.22 : 0.16), value: shown)
         .allowsHitTesting(shown)
         .onChange(of: readyCount) { old, new in
             if new > old { Haptics.shared.play(.toggleOn) }
@@ -1062,13 +1175,14 @@ struct LyricsTranslationDisc: View {
         case translate
         case romanize
 
-        var symbol: String { self == .translate ? "translate" : "globe" }
+        var symbol: String { self == .translate ? "translate" : AppSymbol.globe }
     }
 
     let kind: Kind
     let state: LyricsTranslationController.State
     let showing: Bool
     let enabled: Bool
+    var reduceMotion = false
     let action: () -> Void
 
     var body: some View {
@@ -1089,7 +1203,7 @@ struct LyricsTranslationDisc: View {
                 }
             }
             .frame(width: 34, height: 34)
-            .animation(.easeOut(duration: 0.2), value: active)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.2), value: active)
             .frame(width: LyricsPanelMetrics.discRow, height: LyricsPanelMetrics.discRow)
             .contentShape(Rectangle())
         }

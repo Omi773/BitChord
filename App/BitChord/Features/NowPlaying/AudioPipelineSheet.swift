@@ -12,13 +12,24 @@ import SwiftUI
 /// Android's centred frosted card becomes a sheet on iOS, keeping its header, groups and the
 /// full-width Done at the foot.
 struct AudioPipelineSheet: View {
-    let pipeline: AudioPipeline
+    private let makePipeline: () -> AudioPipeline
     var isPlaying: Bool
+
+    init(pipeline: AudioPipeline, isPlaying: Bool) {
+        makePipeline = { pipeline }
+        self.isPlaying = isPlaying
+    }
+
+    init(makePipeline: @escaping () -> AudioPipeline, isPlaying: Bool) {
+        self.makePipeline = makePipeline
+        self.isPlaying = isPlaying
+    }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let pipeline = makePipeline()
         VStack(spacing: 0) {
             VStack(spacing: 4) {
                 Text(L10n.audioPipeline)
@@ -161,8 +172,3 @@ private struct SignalBus: View {
     }
 }
 
-/// A pipeline as it stood when the sheet was asked for, for `sheet(item:)`.
-struct PlayerPipelineSnapshot: Identifiable {
-    let id = UUID()
-    let pipeline: AudioPipeline
-}

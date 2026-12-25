@@ -1,5 +1,6 @@
 import BitChordCore
 import InnerTube
+import Integrations
 import SwiftUI
 import WebKit
 
@@ -14,13 +15,19 @@ struct DiscordLoginScreen: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
     @State private var controller: DiscordLoginWebController
+    @State private var loginFailed = false
+    @State private var validating = false
+    @State private var validationTask: Task<Void, Never>?
     private let startsLoading: Bool
+    private let fetchUser: (String) async -> DiscordUserInfo?
 
     /// - Parameters:
     ///   - startsLoading: false keeps the page from loading (tests draw the screen offline).
     ///   - controller: tests pass one they can watch; nil makes the screen's own.
-    init(startsLoading: Bool = true, controller: DiscordLoginWebController? = nil) {
+    init(startsLoading: Bool = true, controller: DiscordLoginWebController? = nil,
+         fetchUser: @escaping (String) async -> DiscordUserInfo? = DiscordTokenCheck.liveFetchUser) {
         self.startsLoading = startsLoading
+        self.fetchUser = fetchUser
         _controller = State(initialValue: controller ?? DiscordLoginWebController())
     }
 
@@ -45,6 +52,14 @@ struct DiscordLoginScreen: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.bar)
+            if loginFailed || controller.loadFailed || controller.captureFailed {
+                Text(controller.loadFailed ? L10n.loginFailed : L10n.discordTokenRejected)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .accessibilityIdentifier("discord.loginError")
+            }
             DiscordLoginWebView(controller: controller)
                 .ignoresSafeArea(edges: .bottom)
                 // Hidden once the token is in hand, so the Discord client we're sitting on doesn't
@@ -55,12 +70,27 @@ struct DiscordLoginScreen: View {
         .onAppear {
             controller.resume()
             controller.onTokenCaptured = { token in
-                settings.discordToken = token
-                dismiss()
+                guard !validating else { return }
+                validating = true
+                loginFailed = false
+                validationTask = Task { @MainActor in
+                    defer { validating = false }
+                    guard let info = await fetchUser(token), !Task.isCancelled else {
+                        if !Task.isCancelled { loginFailed = true }
+                        return
+                    }
+                    settings.setDiscordAccount(username: info.username, name: info.name, avatar: info.avatar)
+                    settings.discordToken = token
+                    dismiss()
+                }
             }
             if startsLoading { controller.start() }
         }
-        .onDisappear { controller.tearDown() }
+        .onDisappear {
+            validationTask?.cancel()
+            validationTask = nil
+            controller.tearDown()
+        }
     }
 }
 
@@ -70,6 +100,8 @@ struct DiscordLoginScreen: View {
 final class DiscordLoginWebController: NSObject, WKNavigationDelegate {
     let webView: WKWebView
     private(set) var captured = false
+    private(set) var loadFailed = false
+    private(set) var captureFailed = false
     /// True between ``tearDown()`` and ``resume()``: the page is not loading and its media is suspended.
     private(set) var isTornDown = false
     @ObservationIgnored var onTokenCaptured: ((String) -> Void)?
@@ -104,6 +136,9 @@ final class DiscordLoginWebController: NSObject, WKNavigationDelegate {
     func start() {
         guard !started else { return }
         started = true
+        loadFailed = false
+        captureFailed = false
+        attempts = 0
         webView.load(URLRequest(url: DiscordLogin.loginURL))
     }
 
@@ -115,6 +150,7 @@ final class DiscordLoginWebController: NSObject, WKNavigationDelegate {
     func harvestToken() {
         guard !captured, !reading else { return }
         guard attempts < DiscordLogin.maxTokenAttempts else {
+            captureFailed = true
             DebugLog.w("Discord", "no token in localStorage after \(attempts) tries")
             return
         }
@@ -142,7 +178,18 @@ final class DiscordLoginWebController: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         inFlightURL = nil
+        loadFailed = false
         urlChanged(webView.url)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard (error as? URLError)?.code != .cancelled else { return }
+        loadFailed = true
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as? URLError)?.code != .cancelled else { return }
+        loadFailed = true
     }
 
     /// Stops any media a page started, so a track played inside the Discord login page cannot outlive

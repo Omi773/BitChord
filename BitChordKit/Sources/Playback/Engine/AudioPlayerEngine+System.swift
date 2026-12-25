@@ -8,6 +8,7 @@ extension AudioPlayerEngine {
     /// Publishes the current item, position and rate to the lock screen. Called on every change
     /// that the system can't extrapolate (item, play/pause, seek, rate) and every sample interval.
     func publishNowPlaying() {
+        refreshRemoteCommandAvailability()
         guard let publisher = nowPlaying else { return }
         guard let item = currentItem else {
             artwork.cancel()
@@ -36,6 +37,16 @@ extension AudioPlayerEngine {
         ))
         publisher.publish(info)
         publisher.publishPlaybackState(isPlaying: playWhenReady, hasItem: true)
+    }
+
+    func refreshRemoteCommandAvailability() {
+        let inferred = RemoteCommandAvailability(
+            hasItem: currentItem != nil,
+            canGoNext: currentItem != nil && upcomingItem != nil,
+            canGoPrevious: currentItem != nil && restartsOnPrevious,
+            canSeek: currentItem != nil && duration > 0
+        )
+        remoteCommands?.updateAvailability(remoteCommandAvailabilityOverride ?? inferred)
     }
 
     // MARK: - Remote commands

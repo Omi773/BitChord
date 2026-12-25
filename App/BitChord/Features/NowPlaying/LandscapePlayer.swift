@@ -19,6 +19,7 @@ struct LandscapePlayer: View {
     @Environment(AppRouter.self) private var router
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     /// True while the player's drag is alive. SwiftUI resets it even when the system cancels the
     /// drag and `onEnded` never runs.
@@ -28,6 +29,8 @@ struct LandscapePlayer: View {
 
     /// The widest the two columns get between them; lyrics are read down, not across.
     static let maxWidth: CGFloat = 1100
+
+    private var reduceAnimation: Bool { settings.reduceAnimation || systemReduceMotion }
 
     var body: some View {
         let compact = size.height < NowPlayingLayout.landscapeCompactHeight
@@ -66,7 +69,7 @@ struct LandscapePlayer: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                .animation(.easeInOut(duration: 0.22), value: model.panes.pane)
+                .animation(reduceAnimation ? .easeOut(duration: 0.14) : .easeInOut(duration: 0.22), value: model.panes.pane)
             }
             .frame(maxWidth: Self.maxWidth)
             .padding(.top, 24)
@@ -92,6 +95,7 @@ struct LandscapePlayer: View {
                 .ignoresSafeArea()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: reduceAnimation, initial: true) { _, reduced in model.reduceMotion = reduced }
         .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
             artworkOverlay(slots)
         }
@@ -118,7 +122,7 @@ struct LandscapePlayer: View {
         .onChange(of: swiping) { _, now in
             if !now {
                 sleeveDragAxis = nil
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { model.swipeTranslation = 0 }
+                withAnimation(NowPlayingMotion.settle(reduceMotion: reduceAnimation)) { model.swipeTranslation = 0 }
                 router.nowPlaying.abandonHold(settlingOpen: true)
             }
         }
@@ -135,7 +139,7 @@ struct LandscapePlayer: View {
             .artworkSlot(.landscape)
             .contentShape(Rectangle())
             .onTapGesture {
-                if panelOpen { withAnimation(.easeInOut(duration: 0.22)) { model.panes.showMain() } }
+                if panelOpen { withAnimation(NowPlayingMotion.collapse(reduceMotion: reduceAnimation)) { model.panes.showMain() } }
             }
             .gesture(
                 DragGesture(minimumDistance: 12, coordinateSpace: .global)
@@ -171,7 +175,7 @@ struct LandscapePlayer: View {
                             case .none:
                                 break
                             }
-                            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { model.swipeTranslation = 0 }
+                            withAnimation(NowPlayingMotion.settle(reduceMotion: reduceAnimation)) { model.swipeTranslation = 0 }
                         case .vertical:
                             if PlayerVerticalDrag.outcome(translation: value.translation.height, predictedEnd: value.predictedEndTranslation.height, queueTravel: 0) == .dismiss {
                                 router.nowPlaying.close(velocity: value.velocity.height)
@@ -206,8 +210,8 @@ struct LandscapePlayer: View {
                         onCanvasRendered: { model.canvas.rendered = $0 }
                     )
                     .docked(open: rect, shape: ArtworkShape(corner: 10, castsShadow: image != nil), pose: pose)
-                    .animation(.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: player.playWhenReady)
-                    .animation(.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: model.scrub.scrubbing)
+                    .animation(reduceAnimation ? .easeOut(duration: 0.12) : .timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: player.playWhenReady)
+                    .animation(reduceAnimation ? .easeOut(duration: 0.12) : .timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: model.scrub.scrubbing)
                     // The sleeve takes no touches; the Best Part pill on its foot does.
                     .allowsHitTesting(false)
                     ArtworkFootOverlay(song: song, model: model, rect: rect, pose: pose, visible: !model.panes.panelOpen)

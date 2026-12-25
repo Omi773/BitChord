@@ -155,7 +155,7 @@ struct BrowseActionsSheet: View {
         if playlist != nil || device != nil {
             SheetActionRow(symbol: "pencil", label: L10n.rename, identifier: "browseActions.rename") { renaming = true }
             if confirmingDelete {
-                SheetActionRow(symbol: "trash.fill", label: L10n.deletePlaylistConfirmation(item.title), tint: .red,
+                SheetActionRow(symbol: AppSymbol.trashFilled, label: L10n.deletePlaylistConfirmation(item.title), tint: .red,
                                identifier: "browseActions.confirmDelete") {
                     if let device {
                         close()
@@ -166,20 +166,20 @@ struct BrowseActionsSheet: View {
                     }
                 }
             } else {
-                SheetActionRow(symbol: "trash", label: L10n.deletePlaylist, identifier: "browseActions.delete") {
+                SheetActionRow(symbol: AppSymbol.trash, label: L10n.deletePlaylist, identifier: "browseActions.delete") {
                     withAnimation { confirmingDelete = true }
                 }
             }
         }
         if let downloadId {
             if confirmingDeleteDownload {
-                SheetActionRow(symbol: "trash.fill", label: L10n.deleteDownloadConfirmation(item.title), tint: .red,
+                SheetActionRow(symbol: AppSymbol.trashFilled, label: L10n.deleteDownloadConfirmation(item.title), tint: .red,
                                identifier: "browseActions.confirmDeleteDownload") {
                     close()
                     store.service.deleteDownloadedCollection(downloadId)
                 }
             } else {
-                SheetActionRow(symbol: "trash", label: L10n.deleteDownload, identifier: "browseActions.deleteDownload") {
+                SheetActionRow(symbol: AppSymbol.trash, label: L10n.deleteDownload, identifier: "browseActions.deleteDownload") {
                     withAnimation { confirmingDeleteDownload = true }
                 }
             }

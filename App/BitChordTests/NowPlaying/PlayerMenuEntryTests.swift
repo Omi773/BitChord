@@ -24,7 +24,7 @@ final class PlayerMenuEntryTests: XCTestCase {
         let entry = PlayerMenuEntry.entry(showsRevertCue: false, lyricsShareVisible: true, picking: false)
 
         XCTAssertEqual(entry.action, .startPick)
-        XCTAssertEqual(entry.symbol, "square.and.arrow.up")
+        XCTAssertEqual(entry.symbol, AppSymbol.share)
         XCTAssertEqual(entry.label, "Share")
         XCTAssertEqual(entry.haptic, .select)
     }

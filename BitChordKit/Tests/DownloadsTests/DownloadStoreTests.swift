@@ -10,6 +10,7 @@ final class DownloadNamingTests: XCTestCase {
         let old = try JSONDecoder().decode(SavedTrackRecord.self, from: Data(#"{"videoId":"abc","title":"Song","artist":"Artist","path":"Tracks/song.m4a"}"#.utf8))
         XCTAssertNil(old.dateAddedSeconds)
         XCTAssertNil(old.albumName)
+        XCTAssertNil(old.isExplicit)
         XCTAssertEqual(old.origin, .download)
     }
 
@@ -95,12 +96,16 @@ final class DownloadNamingTests: XCTestCase {
 
     /// Re-fetchable folders are kept out of backups; imports, which can't be fetched again, are not.
     func testBackupExclusionFollowsWhetherAFileCanBeFetchedAgain() throws {
+        #if os(macOS)
+        throw XCTSkip("The macOS package-test host does not expose iOS backup-exclusion resource values")
+        #else
         let store = DownloadStore(root: try makeTemporaryDirectory())
         try store.prepare()
         func excluded(_ url: URL) -> Bool? { try? url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup }
         XCTAssertEqual(excluded(store.tracksDirectory), true)
         XCTAssertEqual(excluded(store.artworkDirectory), true)
         XCTAssertEqual(excluded(store.importedDirectory), false)
+        #endif
     }
 
     func testAPendingFileIsInvisibleUntilCommittedAndGoneWhenAborted() throws {
@@ -114,6 +119,32 @@ final class DownloadNamingTests: XCTestCase {
         let second = try store.begin(name: "C - D.m4a", token: "t2")
         second.abort()
         XCTAssertFalse(FileManager.default.fileExists(atPath: second.partURL.path(percentEncoded: false)))
+    }
+
+    func testFailedReplacementPreservesTheExistingTarget() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        let target = store.tracksDirectory.appending(path: "Existing.m4a")
+        try FileManager.default.createDirectory(at: store.tracksDirectory, withIntermediateDirectories: true)
+        try Data("old complete file".utf8).write(to: target)
+        let pending = try store.begin(name: "Existing.m4a", token: "replace")
+        try Data("new partial file".utf8).write(to: pending.partURL)
+        try FileManager.default.removeItem(at: pending.partURL)
+
+        XCTAssertThrowsError(try pending.commit())
+        XCTAssertEqual(try Data(contentsOf: target), Data("old complete file".utf8))
+    }
+
+    func testSuccessfulReplacementPublishesTheNewTarget() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        let target = store.tracksDirectory.appending(path: "Existing.m4a")
+        try FileManager.default.createDirectory(at: store.tracksDirectory, withIntermediateDirectories: true)
+        try Data("old complete file".utf8).write(to: target)
+        let pending = try store.begin(name: "Existing.m4a", token: "replace")
+        try Data("new complete file".utf8).write(to: pending.partURL)
+
+        XCTAssertEqual(try pending.commit(), target)
+        XCTAssertEqual(try Data(contentsOf: target), Data("new complete file".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.partURL.path(percentEncoded: false)))
     }
 
     func testResumingKeepsExactlyTheCheckpointedBytes() throws {

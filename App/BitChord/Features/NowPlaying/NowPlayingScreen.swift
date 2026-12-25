@@ -199,16 +199,30 @@ struct NowPlayingScreen: View {
             .presentationBackground(.ultraThinMaterial)
             .preferredColorScheme(.dark)
         case .pipeline:
-            AudioPipelineSheet(pipeline: AudioPipelineSheet.build(player: player, settings: settings), isPlaying: player.isPlaying)
+            AudioPipelineSheet(
+                makePipeline: { AudioPipelineSheet.build(player: player, settings: settings) },
+                isPlaying: player.isPlaying
+            )
                 .presentationDetents([.large])
                 .presentationBackground(.ultraThinMaterial)
                 .preferredColorScheme(.dark)
         case .songActions:
             if let song = player.currentSong {
-                // The song menu knows it was opened from the player (the player is up and this is
-                // its track) and adds the player's rows: versions, sleep timer, lyrics offset, log.
+                // The debug sheet remains available for testing the full song-action sheet.
                 SongActionsSheet(song: song)
                     .presentationDetents([.medium, .large])
+            }
+        case .sleepTimer:
+            if let song = player.currentSong {
+                ArtworkPaletteReader(artwork: song.thumbnailUrl, artPixels: ArtworkSize.row) { palette in
+                    SleepTimerPicker(accent: palette.accentColor, divider: palette.dividerColor) {
+                        model.sheet = nil
+                    }
+                    .presentationDetents([.medium])
+                    .presentationBackground { TintedSheetBackground(artwork: song.thumbnailUrl, palette: palette) }
+                    .preferredColorScheme(.dark)
+                    .tint(palette.accentColor)
+                }
             }
         case .lyricsProvider:
             LyricsProviderSheet()
@@ -301,7 +315,7 @@ private struct PortraitPlayer: View {
                     shape: ArtworkShape(corner: 0, castsShadow: false, dissolves: true)
                 )
                 .opacity(main ? 1 : 0)
-                .animation(NowPlayingMotion.collapse, value: main)
+                .animation(NowPlayingMotion.collapse(reduceMotion: reduceAnimation), value: main)
                 // Under the handle and the scrim until the player has faded out, then over it: raised
                 // as soon as the sheet moved, the handle, the caption and the scrim vanished at once
                 // and came back on landing. A zIndex change keeps the view, so the clip's player
@@ -353,9 +367,10 @@ private struct PortraitPlayer: View {
                         // does. Removed at the start, it stopped taking room at once: the lyrics
                         // grew down under a deck still on screen.
                         .modifier(PlayerDeckReveal(reveal: deckShown ? 1 : 0))
-                        .animation(NowPlayingMotion.collapse, value: deckShown)
+                        .animation(NowPlayingMotion.collapse(reduceMotion: reduceAnimation), value: deckShown)
                         .transition(.asymmetric(
-                            insertion: main ? AnyTransition.opacity.animation(.linear(duration: 0.7)) : .playerDeckSlide,
+                            insertion: reduceAnimation ? .opacity.animation(.easeOut(duration: 0.14))
+                                : (main ? AnyTransition.opacity.animation(.linear(duration: 0.7)) : .playerDeckSlide),
                             removal: .identity
                         ))
                 }
@@ -370,6 +385,7 @@ private struct PortraitPlayer: View {
                 .zIndex(0.5)
         }
         .coordinateSpace(.named(Self.space))
+        .onChange(of: reduceAnimation, initial: true) { _, reduced in model.reduceMotion = reduced }
         // The one real artwork, drawn over the faded player and placed by the dock.
         .overlayPreferenceValue(ArtworkSlotKey.self) { slots in
             artworkOverlay(slots, main: main, hero: hero)
@@ -462,7 +478,7 @@ private struct PortraitPlayer: View {
             // one blurred copy of the cover instead. Kept mounted; only its opacity changes.
             PlayerArtworkBlurBackdrop(url: url, palettes: app.palettes)
                 .opacity(main ? 0 : 1)
-                .animation(.easeInOut(duration: 0.36), value: main)
+                .animation(reduceAnimation ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.36), value: main)
         }
     }
 
@@ -480,7 +496,7 @@ private struct PortraitPlayer: View {
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
             .frame(height: insets.top + Self.topStrip)
             .allowsHitTesting(false)
-            .animation(.easeInOut(duration: 0.3), value: alpha)
+            .animation(reduceAnimation ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.3), value: alpha)
     }
 
     private var reduceAnimation: Bool { reduceMotion || settings.reduceAnimation }
@@ -563,8 +579,7 @@ private struct PortraitPlayer: View {
             let towardsNext = PlayerSkipSwipe.outcome(translation: model.swipeTranslation > 0 ? PlayerSkipSwipe.threshold : -PlayerSkipSwipe.threshold,
                                                 controlsLocked: false, rightToLeft: layoutDirection == .rightToLeft) == .next
             let enabled = towardsNext ? player.hasNext : player.hasPrevious
-            Image(systemName: towardsNext ? "forward.fill" : "backward.fill")
-                .font(.footnote)
+            TransportGlyph(symbol: towardsNext ? AppSymbol.next : AppSymbol.previous, size: 15)
                 .foregroundStyle(.white)
                 .opacity(min(travel / PlayerSkipSwipe.threshold, 1) * (enabled ? 0.85 : 0.3))
                 .offset(y: NowPlayingLayout.artTitleGap / 2 + 8)
@@ -581,11 +596,11 @@ private struct PortraitPlayer: View {
                     .frame(width: NowPlayingLayout.thumbSize, height: NowPlayingLayout.thumbSize)
                     .artworkSlot(.thumb)
                     .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(NowPlayingMotion.collapse) { model.panes.showMain() } }
+                    .onTapGesture { withAnimation(NowPlayingMotion.collapse(reduceMotion: reduceAnimation)) { model.panes.showMain() } }
                     .accessibilityElement()
                     .accessibilityLabel(L10n.nowPlaying)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { withAnimation(NowPlayingMotion.collapse) { model.panes.showMain() } }
+                    .accessibilityAction { withAnimation(NowPlayingMotion.collapse(reduceMotion: reduceAnimation)) { model.panes.showMain() } }
                     .accessibilityIdentifier("nowPlaying.thumbnail")
                 PlayerCredits(song: song, model: model, compact: true)
                     .matchedGeometryEffect(id: "credits", in: namespace)
@@ -612,7 +627,7 @@ private struct PortraitPlayer: View {
             // bleedHorizontally), and a clip at the column cut the lit line's glow — and any
             // letter reaching past the edge — off on the left.
             .mask { Rectangle().padding(.horizontal, -NowPlayingLayout.gutter) }
-            .transition(.opacity.animation(.easeOut(duration: 0.2).delay(0.25)))
+            .transition(.opacity.animation(reduceAnimation ? .easeOut(duration: 0.12) : .easeOut(duration: 0.2).delay(0.25)))
         }
     }
 
@@ -690,7 +705,7 @@ private struct PortraitPlayer: View {
     private func cancelArtworkDrag() {
         guard dragAxis != nil else { return }
         dragAxis = nil
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceAnimation)) {
             model.swipeTranslation = 0
             model.queuePull = 0
         }
@@ -714,7 +729,7 @@ private struct PortraitPlayer: View {
         case .none:
             break
         }
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { model.swipeTranslation = 0 }
+        withAnimation(NowPlayingMotion.settle(reduceMotion: reduceAnimation)) { model.swipeTranslation = 0 }
     }
 
     private func endVertical(_ value: DragGesture.Value) {
@@ -723,13 +738,13 @@ private struct PortraitPlayer: View {
             router.nowPlaying.close(velocity: value.velocity.height)
         case .openQueue:
             Haptics.shared.play(.expand)
-            withAnimation(NowPlayingMotion.collapse) {
+            withAnimation(NowPlayingMotion.collapse(reduceMotion: reduceAnimation)) {
                 model.queuePull = 0
                 model.panes.openQueue()
             }
         case .none:
             router.nowPlaying.open(velocity: value.velocity.height)
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.queuePull = 0 }
+            withAnimation(NowPlayingMotion.settle(reduceMotion: reduceAnimation)) { model.queuePull = 0 }
         }
     }
 

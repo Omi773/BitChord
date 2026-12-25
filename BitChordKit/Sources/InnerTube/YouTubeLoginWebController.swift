@@ -66,6 +66,8 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
 
     /// Told whenever ``isPageReady`` changes.
     public var onPageReadyChange: ((Bool) -> Void)?
+    /// A network/navigation failure the person can retry by leaving and reopening sign-in.
+    public var onLoadFailure: (() -> Void)?
 
     /// - Parameters:
     ///   - mode: sign in fresh, or switch the channel of an existing account.
@@ -164,6 +166,16 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
 
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         isPageReady = false
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard (error as? URLError)?.code != .cancelled else { return }
+        onLoadFailure?()
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as? URLError)?.code != .cancelled else { return }
+        onLoadFailure?()
     }
 }
 #endif

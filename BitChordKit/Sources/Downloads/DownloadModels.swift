@@ -142,6 +142,8 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
     public var durationText: String?
     /// What release this track is off, when the row it was downloaded from knew.
     public var albumName: String?
+    /// Whether the source marks this track as explicit; nil when it didn't say.
+    public var isExplicit: Bool?
     /// The file, relative to the download root (Android kept a `content://` or `file://` URI; see
     /// ``SavedCollection/artworkPath`` for why iOS can't).
     public var path: String
@@ -159,6 +161,7 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
         artworkPath: String? = nil,
         durationText: String? = nil,
         albumName: String? = nil,
+        isExplicit: Bool? = nil,
         path: String,
         downloadFormat: String? = nil,
         dateAddedSeconds: Int64? = nil,
@@ -171,6 +174,7 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
         self.artworkPath = artworkPath
         self.durationText = durationText
         self.albumName = albumName
+        self.isExplicit = isExplicit
         self.path = path
         self.downloadFormat = downloadFormat
         self.dateAddedSeconds = dateAddedSeconds
@@ -178,12 +182,12 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case videoId, title, artist, thumbnailUrl, artworkPath, durationText, albumName, path
+        case videoId, title, artist, thumbnailUrl, artworkPath, durationText, albumName, isExplicit, path
         case downloadFormat, dateAddedSeconds, origin
     }
 
-    /// Lenient: fields added after the fact (album, date added, origin) decode as absent, so a
-    /// record written before they existed still loads.
+    /// Lenient: fields added after the fact (album, date added, origin, explicit state) decode as absent,
+    /// so a record written before they existed still loads.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         videoId = try c.decode(String.self, forKey: .videoId)
@@ -193,6 +197,7 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
         artworkPath = try c.decodeIfPresent(String.self, forKey: .artworkPath)
         durationText = try c.decodeIfPresent(String.self, forKey: .durationText)
         albumName = try c.decodeIfPresent(String.self, forKey: .albumName)
+        isExplicit = try c.decodeIfPresent(Bool.self, forKey: .isExplicit)
         path = try c.decode(String.self, forKey: .path)
         downloadFormat = try c.decodeIfPresent(String.self, forKey: .downloadFormat)
         dateAddedSeconds = try c.decodeIfPresent(Int64.self, forKey: .dateAddedSeconds)

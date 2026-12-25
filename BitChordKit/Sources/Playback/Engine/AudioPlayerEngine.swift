@@ -216,8 +216,18 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var audioSession: AudioSessionControlling?
     #endif
     @ObservationIgnored var resumeAfterInterruption = false
+    @ObservationIgnored var remoteCommandAvailabilityOverride: RemoteCommandAvailability?
+
+    /// Lets the queue-owning host supply capabilities the engine cannot infer, such as whether a
+    /// previous queue entry exists or whether a party host has locked transport.
+    public func updateRemoteCommandAvailability(_ availability: RemoteCommandAvailability) {
+        remoteCommandAvailabilityOverride = availability
+        remoteCommands?.updateAvailability(availability)
+    }
 
     @ObservationIgnored var isLoadingItem = false
+    /// A seek issued before the current item has reached the active deck, applied when its open finishes.
+    @ObservationIgnored var pendingOpenSeek: TimeInterval?
     /// The item opened last and when it was asked for, until its first audio is logged: the one
     /// figure a slow start or a swap's silence is measured by.
     @ObservationIgnored var awaitingFirstAudio: (itemID: String, since: ContinuousClock.Instant)?
@@ -409,7 +419,7 @@ public final class AudioPlayerEngine {
 
     /// Moves the playhead. Drops any crossfade in flight.
     public func seek(to time: TimeInterval) {
-        guard currentItem != nil else { return }
+        guard let item = currentItem else { return }
         crossfade.onSeek()
         endLiveSkip()
         shortEnd = nil
@@ -417,6 +427,17 @@ public final class AudioPlayerEngine {
         let target = min(max(time, 0), upper)
         position = target
         hasEnded = false
+        if active.current?.item.id != item.id {
+            if isLoadingItem {
+                pendingOpenSeek = target
+                publishNowPlaying()
+                checkpoint()
+            } else {
+                openItem(item, at: target, reason: nil, explicitSeek: true)
+                checkpoint()
+            }
+            return
+        }
         // Sought mid-song as it was opened, this entry's clock would be off from the sound for the
         // rest of the track. Opened afresh it walks its frames first: a silent wait, once per item.
         if target > 0, let item = currentItem, let entry = active.current, entry.item.id == item.id, !entry.isPreciselyTimed {

@@ -1,4 +1,5 @@
 import AVFoundation
+import XCTest
 
 /// A short 440 Hz tone as AAC in fragmented MP4, cut by `AVAssetWriter`'s HLS segment output —
 /// the pieces of a real HLS rendition, for tests that serve one over HTTP.
@@ -25,6 +26,9 @@ enum FragmentedAAC {
     }
 
     static func make(seconds: Double, segmentSeconds: Double) async throws -> (initialization: Data, segments: [Segment]) {
+        #if os(macOS)
+        throw XCTSkip("The macOS package-test host has no AAC fragmented-MP4 writer")
+        #else
         let sampleRate = 44_100.0
         let writer = AVAssetWriter(contentType: .mpeg4Movie)
         writer.outputFileTypeProfile = .mpeg4AppleHLS
@@ -83,5 +87,6 @@ enum FragmentedAAC {
         await writer.finishWriting()
         if let error = writer.error { throw error }
         return (collector.initialization, collector.segments)
+        #endif
     }
 }
