@@ -1,8 +1,8 @@
 {
   "name": "BitChord Source",
-  "identifier": "com.omishkdr.bitchord.source",
+  "identifier": "com.hero154.bitchord.source",
   "subtitle": "BitChord releases",
-  "description": "Source for BitChord for iOS.",
+  "description": "Source for BitChord.",
   "iconURL": "https://raw.githubusercontent.com/Omi773/BitChord/nightly/.github/assets/icon.png",
   "tintColor": "#fc546c",
   "apps": [
@@ -11,7 +11,7 @@
       "bundleIdentifier": "com.music.bitchord",
       "developerName": "Hero154",
       "subtitle": "Instant Stream. No Compromise.",
-      "localizedDescription": "A native SwiftUI YouTube Music client for iPhone and iPad, with synced lyrics, downloads, crossfade, Automix and more.",
+      "localizedDescription": "The open-source YouTube Music client for people who actually listen.",
       "iconURL": "https://raw.githubusercontent.com/Omi773/BitChord/nightly/.github/assets/icon.png",
       "tintColor": "#fc546c",
       "category": "entertainment",
@@ -23,7 +23,34 @@
           "date": "2026-12-18T04:07:37+05:30",
           "size": 58283576,
           "downloadURL": "https://ipa.zolsia.com/BitChord-1.3-10.ipa",
-          "localizedDescription": "BitChord 1.3. Install over the previous app to keep downloads, library and settings. Requires iOS 17 or later.",
+          "localizedDescription": "BitChord is now available from https://omishkdr.cv/source.json. Add this source in AltStore or SideStore. This update adds Spotify playlist access, redesigned synced lyrics, touch-and-hold menus, Best Part, new widgets and numerous playback improvements. Install over the previous app to retain downloads, library and settings.",
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "1.0.2",
+          "buildVersion": "9",
+          "date": "2026-11-10T14:49:46+05:30",
+          "size": 55046727,
+          "downloadURL": "https://ipa.zolsia.com/BitChord-1.0.2-9.ipa",
+          "localizedDescription": "Improves playback on slow connections and resolves tester reported issues. Adds lyrics cards, direct source streaming, lockscreen animated covers, app icon selector and Last.fm scrobbling.",
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "1.0.1",
+          "buildVersion": "4",
+          "date": "2026-10-25T16:58:53+05:30",
+          "size": 31316751,
+          "downloadURL": "https://ipa.zolsia.com/BitChord-1.0.1-4.ipa",
+          "localizedDescription": "Mostly about lossless, Atmos and playing with no connection. Adds offline backup and improved add-on playback.",
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "1.0.0",
+          "buildVersion": "3",
+          "date": "2026-10-03T13:56:00+05:30",
+          "size": 31254989,
+          "downloadURL": "https://ipa.zolsia.com/BitChord-1.0.0-3-bc4432e.ipa",
+          "localizedDescription": "First release.",
           "minOSVersion": "17.0"
         }
       ],
@@ -39,5 +66,16 @@
       }
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "BitChord has a new address",
+      "identifier": "bitchord-new-address-omishkdr-2026-12-25",
+      "caption": "Add https://omishkdr.cv/source.json as a source. Your installed app and library are not affected.",
+      "date": "2026-12-25",
+      "tintColor": "#fc546c",
+      "notify": true,
+      "url": "https://omishkdr.cv/",
+      "appID": "com.music.bitchord"
+    }
+  ]
 }
