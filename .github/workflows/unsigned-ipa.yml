@@ -12,9 +12,11 @@ concurrency:
 
 jobs:
   build:
-    name: Build unsigned iOS package
-    runs-on: xcode-27
+    name: Build unsigned iOS package (Intel Mac)
+    runs-on: macos-15-intel
     timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
