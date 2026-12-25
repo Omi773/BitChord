@@ -1,0 +1,76 @@
+name: Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned iOS package
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build app and embedded extensions
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace BitChord.xcworkspace \
+            -scheme BitChord \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/BitChordDerivedData" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            | xcbeautify --is-ci
+
+      - name: Package unsigned IPA and entitlement manifests
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/BitChordDerivedData/Build/Products/Release-iphoneos/BitChord.app"
+          OUT="$RUNNER_TEMP/unsigned-ipa"
+          test -d "$APP" || { echo "BitChord.app was not produced" >&2; exit 1; }
+
+          # Keep the app's embedded PlugIns intact: the widget extension contains both
+          # Home/Lock Screen widgets and the ActivityKit Live Activity widget.
+          test -d "$APP/PlugIns/BitChordWidgetExtension.appex"
+          test -d "$APP/PlugIns/BitChordShareExtension.appex"
+          mkdir -p "$OUT/Payload" "$OUT/Entitlements"
+          ditto "$APP" "$OUT/Payload/BitChord.app"
+          cp App/Config/BitChord.entitlements "$OUT/Entitlements/BitChord.entitlements"
+          cp App/Config/BitChordWidget.entitlements "$OUT/Entitlements/BitChordWidget.entitlements"
+          cp App/Config/BitChordShare.entitlements "$OUT/Entitlements/BitChordShare.entitlements"
+          ditto -c -k --sequesterRsrc --keepParent "$OUT/Payload" "$OUT/BitChord-unsigned.ipa"
+          ditto -c -k --sequesterRsrc --keepParent "$OUT/Entitlements" "$OUT/BitChord-entitlements.zip"
+
+          echo 'Embedded extension bundles:'
+          find "$OUT/Payload/BitChord.app/PlugIns" -maxdepth 1 -name '*.appex' -print
+          echo 'Unsigned IPA contents:'
+          unzip -l "$OUT/BitChord-unsigned.ipa" | tail -n 12
+
+      - name: Upload unsigned IPA and entitlement manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BitChord-unsigned-ipa-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/unsigned-ipa/BitChord-unsigned.ipa
+            ${{ runner.temp }}/unsigned-ipa/BitChord-entitlements.zip
+          if-no-files-found: error
+          retention-days: 14

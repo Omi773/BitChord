@@ -133,19 +133,3 @@ struct LoadStateView<Value, Content: View, Placeholder: View>: View {
     }
 }
 
-/// A titled placeholder for a screen another part of the port fills in.
-struct FeaturePlaceholder: View {
-    let title: String
-    var symbol: String = AppSymbol.musicNote
-    var detail: String?
-
-    var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: symbol)
-        } description: {
-            if let detail { Text(detail) }
-        }
-        .navigationTitle(title)
-        .accessibilityIdentifier("placeholder.\(title)")
-    }
-}
