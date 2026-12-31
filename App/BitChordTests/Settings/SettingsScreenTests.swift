@@ -63,13 +63,6 @@ final class SettingsSearchTests: XCTestCase {
             .contains(.storageBreakdown))
     }
 
-    func testSearchingForUpdateChecksFindsTheToggle() {
-        for query in ["update", "new version", "release"] {
-            XCTAssertTrue(ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(query)))
-                .contains(.checkForUpdates), query)
-        }
-    }
-
     func testCrossfadeGoesWhileAutomixIsOn() {
         let groups = SettingsCatalog.groups(visibility: SettingsVisibility(automix: true), search: SettingsSearch(""))
         XCTAssertFalse(ids(groups).contains(.crossfade))

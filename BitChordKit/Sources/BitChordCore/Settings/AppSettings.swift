@@ -303,11 +303,6 @@ public final class AppSettings {
         didSet { write(.sendCrashReports, sendCrashReports) }
     }
 
-    /// Automatically look for new app releases. This is device-local, like crash reports and logs.
-    public var checkForUpdates: Bool = true {
-        didSet { write(.checkForUpdates, checkForUpdates) }
-    }
-
     /// Keep a log file on this device (``DiagnosticLog``). On by default; off deletes it.
     public var keepDiagnosticLog: Bool = true {
         didSet { write(.keepDiagnosticLog, keepDiagnosticLog) }
@@ -966,7 +961,6 @@ public final class AppSettings {
         showNerdStats = readBool(.showNerdStats, default: false)
         keepDiagnosticLog = readBool(.keepDiagnosticLog, default: true)
         sendCrashReports = readBool(.sendCrashReports, default: false)
-        checkForUpdates = readBool(.checkForUpdates, default: true)
         reduceAnimation = readBool(.reduceAnimation, default: false)
         reduceDynamicBlur = readBool(.reduceDynamicBlur, default: false)
         hideVolumeBar = readBool(.hideVolumeBar, default: false)

@@ -33,6 +33,7 @@ struct MiniPlayer: View {
     let tab: AppTab
     var isCompact = false
     var matchedNamespace: Namespace.ID? = nil
+    var usesSystemGlass = false
 
     @Environment(PlayerController.self) private var player
     @Environment(AppRouter.self) private var router
@@ -109,13 +110,16 @@ struct MiniPlayer: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background {
-            LiquidGlassSurface(
-                shape: shape,
-                namespace: matchedNamespace,
-                identifier: "mini-player",
-                interactive: true,
-                reduceBlur: settings.reduceDynamicBlur
-            )
+            if !usesSystemGlass {
+                LiquidGlassSurface(
+                    shape: shape,
+                    namespace: matchedNamespace,
+                    identifier: "mini-player",
+                    interactive: true,
+                    reduceBlur: settings.reduceDynamicBlur,
+                    tintOpacity: 0.24
+                )
+            }
         }
         .overlay(alignment: .bottom) {
             MiniPlayerProgress()

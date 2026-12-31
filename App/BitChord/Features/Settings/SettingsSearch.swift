@@ -63,8 +63,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     // Language
     case appLanguage
     // Advanced
-    case smartVersionAlignment, showBestPart, showNerdStats, appIcon, sendCrashReports, keepDiagnosticLog, shareDiagnosticLog,
-         checkForUpdates
+    case smartVersionAlignment, showBestPart, showNerdStats, appIcon, sendCrashReports, keepDiagnosticLog, shareDiagnosticLog
 }
 
 /// One searchable setting: what somebody might type looking for it, and whether it is drawn as
@@ -208,8 +207,7 @@ enum SettingsCatalog {
             ] + (v.crashReports ? [row(.sendCrashReports, L10n.sendCrashReports, "crash", "bug report", "support", "privacy")] : [])
               + [row(.keepDiagnosticLog, L10n.keepDiagnosticLog, "debug", "logs", "bug report", "support")]
               + (v.diagnosticLog ? [row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
-              + (v.alternateIcons ? [row(.appIcon, L10n.appIcon, "icon", "launcher", "logo")] : [])
-              + [row(.checkForUpdates, L10n.tr("check_for_updates"), "update", "updates", "new version", "release")]),
+              + (v.alternateIcons ? [row(.appIcon, L10n.appIcon, "icon", "launcher", "logo")] : [])),
         ]
     }
 }

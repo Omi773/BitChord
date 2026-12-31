@@ -299,8 +299,6 @@ struct SheetDestination: View {
                 .presentationDetents([.large])
         case .partyInvite:
             NavigationStack { ListenTogetherScreen() }
-        case .update(let update):
-            UpdateSheet(update: update)
         }
     }
 }

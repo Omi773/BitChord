@@ -30,7 +30,6 @@ struct RootView: View {
 struct AppShell: View {
     let model: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    @State private var updateNotice = AppUpdateNotice.shared
     @State private var crashReports = CrashReports.shared
     @State private var showsWelcome = false
 
@@ -76,18 +75,6 @@ struct AppShell: View {
             .task(id: crashReports.isAsking && !showsWelcome) {
                 if !showsWelcome { await crashReports.ask() }
             }
-            .task(id: model.settings.checkForUpdates) {
-                updateNotice.checkOnce(enabled: model.settings.checkForUpdates)
-            }
-            .task(id: updateIsDue) {
-                if updateIsDue { await updateNotice.showOnce(in: model.router) }
-            }
     }
 
-    /// The update comes up by itself only after the welcome, a crash question, and whatever the
-    /// router has open. Not in the background, where music can keep the app running for hours.
-    private var updateIsDue: Bool {
-        updateNotice.isWaitingToShow && scenePhase == .active && !showsWelcome && !crashReports.isAsking
-            && model.router.sheet == nil && !model.router.nowPlaying.isPresented
-    }
 }

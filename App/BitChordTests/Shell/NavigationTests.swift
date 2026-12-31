@@ -219,7 +219,7 @@ final class TabNavigationTests: XCTestCase {
         XCTAssertEqual(router.path(for: .home).count, 2, "further back in the tab: popped back to it")
     }
 
-    func testEveryRouteAndSheetHasAScreen() throws {
+    func testEveryRouteAndSheetHasAScreen() {
         let routes: [AppRoute] = [
             .album(browseId: "MPREb", seed: nil), .playlist(browseId: "VLPL", seed: nil), .artist(browseId: "UC", seed: nil),
             .moodGenre(MoodGenre(title: "Chill", browseId: "FEmusic_moods", params: "p", thumbnailUrl: nil)), .history, .downloads,
@@ -230,11 +230,9 @@ final class TabNavigationTests: XCTestCase {
         for route in routes { _ = RouteDestination(route: route).body }
         let song = Song(videoId: "v", title: "t", artist: "a")
         let item = BrowseItem(browseId: "MPREb", title: "t", subtitle: "s", thumbnailUrl: nil, type: .album)
-        let update = try JSONDecoder().decode(
-            AppUpdate.self, from: Data(#"{"version":"1.0.2","buildVersion":"9","localizedDescription":"Fixes"}"#.utf8))
         let sheets: [AppSheet] = [.songActions(song), .browseActions(item), .playlistPicker([song]), .downloadManager, .lyricsSources,
                                   .lyricsProvider, .lyricsOffset, .translationLanguage, .profileSwitcher, .googleSignIn,
-                                  .partyInvite(code: "ABC234", server: nil), .update(update)]
+                                  .partyInvite(code: "ABC234", server: nil)]
         for sheet in sheets { _ = SheetDestination(sheet: sheet).body }
         XCTAssertEqual(Set(sheets.map(\.id)).count, sheets.count, "sheet ids are distinct")
     }

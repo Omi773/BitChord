@@ -154,9 +154,6 @@ enum AppSheet: Identifiable, Hashable {
     case googleSignIn
     /// A party invite opened from a link, awaiting confirmation on the Listen Together screen.
     case partyInvite(code: String, server: String?)
-    /// A newer release of the app.
-    case update(AppUpdate)
-
     var id: String {
         switch self {
         case .songActions(let song): return "song:\(song.id)"
@@ -171,7 +168,6 @@ enum AppSheet: Identifiable, Hashable {
         case .profileSwitcher: return "profileSwitcher"
         case .googleSignIn: return "googleSignIn"
         case .partyInvite(let code, _): return "party:\(code)"
-        case .update(let update): return "update:\(update.buildVersion)"
         }
     }
 }

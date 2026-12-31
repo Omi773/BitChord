@@ -52,7 +52,6 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.equalizerBands, Array(repeating: 0, count: 7))
         XCTAssertEqual(s.themeMode, .dark)
         XCTAssertFalse(s.showNerdStats)
-        XCTAssertTrue(s.checkForUpdates)
         XCTAssertTrue(s.keepDiagnosticLog, "the log is on until the owner turns it off")
         XCTAssertFalse(s.reduceAnimation)
         XCTAssertFalse(s.reduceDynamicBlur)
@@ -153,7 +152,6 @@ final class AppSettingsTests: XCTestCase {
         s.equalizerBands = [6, 4, 1.5, 0, 0, 0, 0]
         s.themeMode = .light
         s.showNerdStats = true
-        s.checkForUpdates = false
         s.reduceAnimation = true
         s.reduceDynamicBlur = true
         s.hideVolumeBar = true
@@ -251,7 +249,6 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(r.equalizerBands, [6, 4, 1.5, 0, 0, 0, 0])
         XCTAssertEqual(r.themeMode, .light)
         XCTAssertTrue(r.showNerdStats)
-        XCTAssertFalse(r.checkForUpdates)
         XCTAssertTrue(r.reduceAnimation)
         XCTAssertTrue(r.reduceDynamicBlur)
         XCTAssertTrue(r.hideVolumeBar)
@@ -331,12 +328,10 @@ final class AppSettingsTests: XCTestCase {
         let s = makeSettings()
         s.audioQualityCellular = .medium
         s.repeatMode = .one
-        s.checkForUpdates = false
         s.equalizerBands = [1, 2, 3, 4, 5, 6, 7]
         s.lyricsSourceOrder = LyricsSource.allCases
         XCTAssertEqual(defaults.string(forKey: "audio_quality_cellular"), "MEDIUM")
         XCTAssertEqual(defaults.integer(forKey: "repeat_mode"), 1)
-        XCTAssertEqual(defaults.object(forKey: "check_for_updates") as? NSNumber, NSNumber(value: false))
         XCTAssertEqual(defaults.string(forKey: "equalizer_bands"), "1.0,2.0,3.0,4.0,5.0,6.0,7.0")
         XCTAssertEqual(defaults.string(forKey: "lyrics_source_order")?.hasPrefix("LRC_RED,BINI_LYRICS,"), true)
     }

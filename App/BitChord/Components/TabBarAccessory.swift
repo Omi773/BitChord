@@ -7,16 +7,17 @@ struct LiquidGlassSurface<Shape: InsettableShape>: View {
     var identifier: String? = nil
     var interactive = false
     var reduceBlur = false
+    var tintOpacity: Double = 0.18
 
     @ViewBuilder
     var body: some View {
         if #available(iOS 26.0, *) {
             if interactive {
                 matched(shape.fill(Color.clear)
-                    .glassEffect(.regular.tint(Color.black.opacity(0.18)).interactive(), in: shape))
+                    .glassEffect(.regular.tint(Color.black.opacity(tintOpacity)).interactive(), in: shape))
             } else {
                 matched(shape.fill(Color.clear)
-                    .glassEffect(.regular.tint(Color.black.opacity(0.18)), in: shape))
+                    .glassEffect(.regular.tint(Color.black.opacity(tintOpacity)), in: shape))
             }
         } else if reduceBlur {
             matched(shape.fill(Color.black.opacity(0.82))
@@ -32,7 +33,7 @@ struct LiquidGlassSurface<Shape: InsettableShape>: View {
                 })
         } else {
             matched(shape.fill(.ultraThinMaterial)
-                .overlay { shape.fill(Color.black.opacity(0.18)) }
+                .overlay { shape.fill(Color.black.opacity(tintOpacity)) }
                 .overlay {
                     shape.strokeBorder(
                         LinearGradient(
@@ -79,11 +80,10 @@ struct NativeMiniPlayerAccessory: View {
                         }
                 }
                 if !covered, player.currentSong != nil {
-                    MiniPlayer(tab: tab, isCompact: placement == .inline)
+                    MiniPlayer(tab: tab, isCompact: placement == .inline, usesSystemGlass: true)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, AppTheme.gutter)
             .frame(maxWidth: AppTheme.floatingBarMaxWidth)
         }
         .opacity(covered ? 0 : 1)
@@ -142,10 +142,8 @@ struct FallbackTabBarAccessory: View {
             }
             if isMinimized {
                 minimizedRow
-                    .transition(.opacity)
             } else {
                 expandedLayout
-                    .transition(.opacity)
             }
         }
     }
@@ -154,7 +152,6 @@ struct FallbackTabBarAccessory: View {
         VStack(spacing: 8) {
             if player.currentSong != nil {
                 MiniPlayer(tab: selectedTab, matchedNamespace: namespace)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             expandedTabs
         }
@@ -188,7 +185,6 @@ struct FallbackTabBarAccessory: View {
             if player.currentSong != nil {
                 MiniPlayer(tab: selectedTab, isCompact: true, matchedNamespace: namespace)
                     .frame(maxWidth: .infinity)
-                    .transition(.opacity)
             }
 
             searchButton(isCollapsed: true)

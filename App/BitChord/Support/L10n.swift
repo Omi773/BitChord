@@ -411,8 +411,6 @@ enum L10n {
     static var downloadNotificationStarting: String { tr("download_notification_starting") }
     /// Downloading
     static var downloadNotificationTitle: String { tr("download_notification_title") }
-    /// Download Now
-    static var downloadNow: String { tr("download_now") }
     /// Download quality
     static var downloadQuality: String { tr("download_quality") }
     /// For files kept on this device
@@ -1361,8 +1359,6 @@ enum L10n {
     static var reduceDynamicBlurSubtitle: String { tr("reduce_dynamic_blur_subtitle") }
     /// Refresh rate
     static var refreshRate: String { tr("refresh_rate") }
-    /// Remind Me Later
-    static var remindMeLater: String { tr("remind_me_later") }
     /// Remove
     static var remove: String { tr("remove") }
     /// Remove from library
@@ -1679,8 +1675,6 @@ enum L10n {
     static var smbSubtitle: String { tr("smb_subtitle") }
     /// Couldn’t reach it: %1$s
     static func smbTestFailed(_ a1: String) -> String { String(format: tr("smb_test_failed"), locale: LanguageBundle.locale, a1) }
-    /// Software Update
-    static var softwareUpdate: String { tr("software_update") }
     /// Something went wrong
     static var somethingWentWrong: String { tr("something_went_wrong") }
     /// Added to playlist
@@ -1977,16 +1971,6 @@ enum L10n {
     static var unsubscribe: String { tr("unsubscribe") }
     /// Up next
     static var upNext: String { tr("up_next") }
-    /// Update available: v%1$s
-    static func updateAvailable(_ a1: String) -> String { String(format: tr("update_available"), locale: LanguageBundle.locale, a1) }
-    /// bitchord %1$s is available to download.
-    static func updateAvailableBody(_ a1: String) -> String { String(format: tr("update_available_body"), locale: LanguageBundle.locale, a1) }
-    /// Downloading bitchord %1$s…
-    static func updateDownloadingBody(_ a1: String) -> String { String(format: tr("update_downloading_body"), locale: LanguageBundle.locale, a1) }
-    /// Couldn’t download bitchord %1$s.
-    static func updateFailedBody(_ a1: String) -> String { String(format: tr("update_failed_body"), locale: LanguageBundle.locale, a1) }
-    /// bitchord %1$s is ready to install.
-    static func updateReadyBody(_ a1: String) -> String { String(format: tr("update_ready_body"), locale: LanguageBundle.locale, a1) }
     /// Track length tolerance
     static var upgradeLengthSlack: String { tr("upgrade_length_slack") }
     /// A larger tolerance accepts more source matches; a smaller tolerance is stricter. The default is 3 se
@@ -2079,8 +2063,6 @@ enum L10n {
     static func webdavTestFailed(_ a1: String) -> String { String(format: tr("webdav_test_failed"), locale: LanguageBundle.locale, a1) }
     /// %1$d uploaded · %2$d skipped · %3$d failed
     static func webdavUploadSummary(_ a1: Int, _ a2: Int, _ a3: Int) -> String { String(format: tr("webdav_upload_summary"), locale: LanguageBundle.locale, a1, a2, a3) }
-    /// What’s new
-    static var whatsNew: String { tr("whats_new") }
     /// When you listen most
     static var whenYouListenMost: String { tr("when_you_listen_most") }
     /// Who can see it

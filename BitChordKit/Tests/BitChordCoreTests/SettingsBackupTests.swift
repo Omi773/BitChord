@@ -83,7 +83,6 @@ final class SettingsBackupTests: XCTestCase {
         _ = s.consumeVersionUpdate(currentVersionCode: 5)
         s.keepDiagnosticLog = false
         s.sendCrashReports = true
-        s.checkForUpdates = false
         s.notifyWhenDownloadBatchFinishes = true
         let exported = s.exportPrefs()
         for key in AppSettings.CredentialKey.allCases {
@@ -92,7 +91,6 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertNil(exported["last_version_code"])
         XCTAssertNil(exported["send_crash_reports"], "a yes given on one device is not a yes on another")
         XCTAssertNil(exported["keep_diagnostic_log"], "the log file belongs to this device")
-        XCTAssertNil(exported["check_for_updates"], "update checking is a per-device choice")
         XCTAssertNil(exported["notify_download_batch_finishes"], "notification authorization belongs to this device")
         XCTAssertEqual(exported["smb_host"], .string("h"))
         let values = exported.values.compactMap(\.stringValue)

@@ -132,7 +132,6 @@ extension AppSettings {
         case lastVersionCode = "last_version_code"
         case keepDiagnosticLog = "keep_diagnostic_log"
         case sendCrashReports = "send_crash_reports"
-        case checkForUpdates = "check_for_updates"
         case notifyWhenDownloadBatchFinishes = "notify_download_batch_finishes"
 
         enum Kind {
@@ -169,7 +168,7 @@ extension AppSettings {
         /// overwritten by an import (Android's `DEVICE_LOCAL`).
         var isDeviceLocal: Bool {
             self == .lastVersionCode || self == .keepDiagnosticLog || self == .sendCrashReports
-                || self == .checkForUpdates || self == .notifyWhenDownloadBatchFinishes
+                || self == .notifyWhenDownloadBatchFinishes
         }
     }
 
