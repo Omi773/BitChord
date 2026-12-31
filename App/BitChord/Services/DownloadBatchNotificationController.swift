@@ -66,11 +66,11 @@ final class DownloadBatchNotificationController {
 
     init(
         settings: AppSettings,
-        scheduler: any DownloadBatchNotificationScheduling = LocalDownloadBatchNotificationScheduler(),
+        scheduler: (any DownloadBatchNotificationScheduling)? = nil,
         isBackgrounded: Bool = UIApplication.shared.applicationState == .background
     ) {
         self.settings = settings
-        self.scheduler = scheduler
+        self.scheduler = scheduler ?? LocalDownloadBatchNotificationScheduler()
         self.isBackgrounded = isBackgrounded
     }
 

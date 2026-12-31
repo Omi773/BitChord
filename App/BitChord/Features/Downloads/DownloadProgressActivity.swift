@@ -1,4 +1,5 @@
 import ActivityKit
+import BitChordCore
 import Downloads
 import Foundation
 

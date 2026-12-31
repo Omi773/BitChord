@@ -1,3 +1,4 @@
+import BitChordCore
 import Charts
 import Downloads
 import Foundation

@@ -45,9 +45,11 @@ struct DownloadProgressLiveActivity: Widget {
             }
             .foregroundStyle(.white)
             .padding(14)
+            .activityBackgroundTint(.black)
+            .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let state = context.state
-            DynamicIsland {
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.title3)
@@ -96,7 +98,5 @@ struct DownloadProgressLiveActivity: Widget {
             }
             .keylineTint(.cyan)
         }
-        .activityBackgroundTint(.black)
-        .activitySystemActionForegroundColor(.white)
     }
 }
