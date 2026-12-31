@@ -25,6 +25,13 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
+    func testSearchingForBitPerfectPlaybackFindsTheBestEffortToggle() {
+        for query in ["bit-perfect", "dsp bypass", "usb dac", "exclusive output"] {
+            XCTAssertTrue(ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(query)))
+                .contains(.bitPerfectPlayback), query)
+        }
+    }
+
     func testAQueryIsTrimmedAndCaseInsensitive() {
         XCTAssertEqual(ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("  CROSSFADE "))),
                        ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("crossfade"))))
@@ -37,18 +44,30 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(groups.first?.rows.map(\.id), [.account, .listenTogether])
         XCTAssertEqual(groups[1].rows.map(\.id), [.source, .onWifi, .onMobileData, .dolbyAtmos, .directSourceStream])
         XCTAssertEqual(groups[3].rows.last?.id, .equalizer)
-        XCTAssertEqual(groups[5].rows.map(\.id), [.songCacheLimit, .clearSongCache, .clearImageCache])
+        XCTAssertEqual(groups[5].rows.map(\.id), [.storageBreakdown, .songCacheLimit, .clearSongCache, .clearImageCache])
         XCTAssertEqual(groups[6].rows.map(\.id), [.replay, .workOutGenres, .exportData, .importData])
     }
 
     /// Searching a group's header turns up the group entire.
     func testAHeaderMatchesEveryRowUnderIt() {
         let groups = SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(L10n.storage))
-        XCTAssertEqual(groups.first { $0.id == "storage" }?.rows.count, 3)
+        XCTAssertEqual(groups.first { $0.id == "storage" }?.rows.count, 4)
     }
 
     func testSearchingUnlimitedFindsTheCacheLimit() {
         XCTAssertTrue(ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("unlimited"))).contains(.songCacheLimit))
+    }
+
+    func testSearchingForStorageBreakdownFindsItsScreen() {
+        XCTAssertTrue(ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("storage breakdown")))
+            .contains(.storageBreakdown))
+    }
+
+    func testSearchingForUpdateChecksFindsTheToggle() {
+        for query in ["update", "new version", "release"] {
+            XCTAssertTrue(ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(query)))
+                .contains(.checkForUpdates), query)
+        }
     }
 
     func testCrossfadeGoesWhileAutomixIsOn() {
@@ -160,8 +179,15 @@ final class SettingsQualityTests: XCTestCase {
         XCTAssertFalse(settings.downloadsAllowed(on: .cellular))
         XCTAssertTrue(settings.downloadsAllowed(on: .wifi))
         let downloads = SettingsCatalog.allGroups(visibility: .init()).first { $0.id == "downloads" }!
-        XCTAssertEqual(downloads.rows.map(\.id), [.downloadQuality, .downloadWifiOnly])
+        XCTAssertEqual(downloads.rows.map(\.id), [.downloadQuality, .downloadWifiOnly, .downloadBatchNotifications])
         XCTAssertTrue(downloads.rows[1].isSubRow)
+    }
+
+    func testSearchingForBackgroundDownloadNotificationsFindsTheOptIn() {
+        for query in ["notification", "background", "download batch"] {
+            XCTAssertTrue(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(query))
+                .flatMap { $0.rows }.map(\.id).contains(.downloadBatchNotifications), query)
+        }
     }
 
     func testThePickerSheetRenders() {

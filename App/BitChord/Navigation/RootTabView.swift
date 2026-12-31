@@ -16,14 +16,16 @@ struct RootTabView: View {
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var downloadsReady = false
+    @State private var fallbackBarsMinimized = false
+    @State private var lastMainTab: AppTab = .home
 
     var body: some View {
         @Bindable var router = router
-        TabView(selection: tabSelection) {
-            ForEach(AppTab.allCases) { tab in
-                TabStack(tab: tab)
-                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                    .tag(tab)
+        Group {
+            if #available(iOS 26.0, *) {
+                nativeTabView
+            } else {
+                fallbackTabView
             }
         }
         .sheet(item: $router.sheet) { sheet in
@@ -43,6 +45,9 @@ struct RootTabView: View {
             // The queue was cleared under an open player.
             if nothingLoaded { router.nowPlaying.close() }
         }
+        .onChange(of: router.selectedTab) { _, tab in
+            if tab != .search { lastMainTab = tab }
+        }
         .environment(\.downloadsReady, downloadsReady)
         // The account menu's answer for the identity requests act as (MainViewModel's
         // `loadAccount` after every identity change): the top bar's photo and the account card.
@@ -60,6 +65,56 @@ struct RootTabView: View {
         .task { openAccountDebugTarget() }
         .dockProbe()
         #endif
+    }
+
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    private var nativeTabView: some View {
+        let tabs = TabView(selection: tabSelection) {
+            ForEach(AppTab.allCases) { tab in
+                Tab(tab.title, systemImage: tab.symbol, value: tab,
+                    role: tab == .search ? .search : nil) {
+                    TabStack(tab: tab)
+                }
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+
+        if player.currentSong != nil || player.notice != nil {
+            tabs.tabViewBottomAccessory {
+                NativeMiniPlayerAccessory(tab: router.selectedTab)
+            }
+        } else {
+            tabs
+        }
+    }
+
+    private var fallbackTabView: some View {
+        TabView(selection: tabSelection) {
+            ForEach(AppTab.allCases) { tab in
+                TabStack(tab: tab, hidesSystemTabBar: true)
+                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .tag(tab)
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .environment(\.tabBarScrollOffsetChanged, handleFallbackScroll)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FallbackTabBarAccessory(
+                selectedTab: router.selectedTab,
+                lastMainTab: lastMainTab,
+                isMinimized: fallbackBarsMinimized,
+                selectTab: { tabSelection.wrappedValue = $0 },
+                expand: { withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { fallbackBarsMinimized = false } }
+            )
+        }
+    }
+
+    private func handleFallbackScroll(_ oldOffset: CGFloat, _ newOffset: CGFloat) {
+        guard abs(newOffset - oldOffset) > 1 else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+            fallbackBarsMinimized = newOffset > oldOffset
+        }
     }
 
     /// A sheet or cover hung from the TabView, given the environment this view reads. On a Mac
@@ -107,19 +162,29 @@ struct RootTabView: View {
             get: { router.selectedTab },
             set: { tab in
                 if tab != router.selectedTab { Haptics.shared.play(.select) }
+                if tab != .search { lastMainTab = tab }
                 router.select(tab)
             }
         )
     }
 }
 
-/// One tab: its root screen in a NavigationStack over the router's path for it, with the mini
-/// player and the queue notice inset above the tab bar so every page scrolls clear of them.
+/// One tab: its root screen in a NavigationStack over the router's path for it.
 struct TabStack: View {
     let tab: AppTab
+    var hidesSystemTabBar = false
     @Environment(AppRouter.self) private var router
 
+    @ViewBuilder
     var body: some View {
+        if hidesSystemTabBar {
+            navigationStack.toolbar(.hidden, for: .tabBar)
+        } else {
+            navigationStack
+        }
+    }
+
+    private var navigationStack: some View {
         NavigationStack(path: pathBinding) {
             root
                 .appTopBar(TopBarPlacement(tab: tab, route: nil, path: router.path(for: tab)))
@@ -127,9 +192,6 @@ struct TabStack: View {
                     RouteDestination(route: route)
                         .appTopBar(TopBarPlacement(tab: tab, route: route, path: router.path(for: tab)))
                 }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            BottomAccessory(tab: tab)
         }
     }
 
@@ -145,47 +207,6 @@ struct TabStack: View {
         case .library: LibraryScreen()
         case .search: SearchScreen()
         }
-    }
-}
-
-/// The queue notice and the mini player, stacked above the tab bar. Faded out while a sheet is
-/// up: the root's sheets are see-through and narrower than the mini player on iPad, so it would
-/// show through and beside them. Its space stays, so the page behind does not move.
-private struct BottomAccessory: View {
-    let tab: AppTab
-    @Environment(PlayerController.self) private var player
-    @Environment(AppRouter.self) private var router
-
-    var body: some View {
-        let covered = router.sheet != nil
-        stack
-            .opacity(covered ? 0 : 1)
-            .allowsHitTesting(!covered)
-            .accessibilityHidden(covered)
-            .animation(.easeInOut(duration: 0.2), value: covered)
-    }
-
-    private var stack: some View {
-        VStack(spacing: 8) {
-            if let notice = player.notice {
-                QueueNoticeView(notice: notice)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task(id: notice.id) {
-                        try? await Task.sleep(for: .seconds(2.5))
-                        // Every tab has this view: one off screen is cancelled, and must not clear the
-                        // notice the visible one has just put up.
-                        guard !Task.isCancelled, player.notice?.id == notice.id else { return }
-                        withAnimation(.easeOut(duration: 0.25)) { player.notice = nil }
-                    }
-            }
-            if player.currentSong != nil {
-                MiniPlayer(tab: tab)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .padding(.bottom, player.currentSong == nil && player.notice == nil ? 0 : 8)
-        .animation(.spring(duration: 0.3), value: player.notice?.id)
-        .animation(.spring(duration: 0.3), value: player.currentSong == nil)
     }
 }
 
@@ -211,6 +232,10 @@ struct RouteDestination: View {
             NetworkLibraryScreen(kind: kind)
         case .settings:
             SettingsScreen()
+        case .storage:
+            StorageScreen()
+        case .storageHistory:
+            StorageHistoryScreen()
         case .equalizer:
             EqualizerScreen()
         case .sources:
@@ -227,6 +252,8 @@ struct RouteDestination: View {
             ReplayScreen()
         case .libraryShowAll(let browseId, let title):
             LibraryShowAllScreen(browseId: browseId, title: title)
+        case .libraryCategory(let category):
+            LibraryCategoryScreen(category: category)
         }
     }
 }

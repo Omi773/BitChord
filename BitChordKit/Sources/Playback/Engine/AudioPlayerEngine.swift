@@ -216,6 +216,7 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var audioSession: AudioSessionControlling?
     #endif
     @ObservationIgnored var resumeAfterInterruption = false
+    @ObservationIgnored var bitPerfectPlaybackEnabled = false
 
     @ObservationIgnored var isLoadingItem = false
     /// The item opened last and when it was asked for, until its first audio is logged: the one
@@ -483,6 +484,17 @@ public final class AudioPlayerEngine {
     /// play next, shuffle, repeat mode, AutoPlay appending).
     public func upcomingItemDidChange() {
         refreshUpcoming()
+    }
+
+    /// Enables the user's best-effort DSP bypass, re-evaluating loaded items and the session's
+    /// preferred rate request. iOS still uses its shared mixer and offers no exclusive DAC path.
+    public func setBitPerfectPlaybackEnabled(_ enabled: Bool) {
+        guard enabled != bitPerfectPlaybackEnabled else { return }
+        bitPerfectPlaybackEnabled = enabled
+        #if os(iOS)
+        audioSession?.bitPerfectPlaybackEnabled = enabled
+        #endif
+        audioProcessingDidChange()
     }
 
     /// Call when a DSP setting changes (EQ, widening, normalization, Automix): each loaded item is

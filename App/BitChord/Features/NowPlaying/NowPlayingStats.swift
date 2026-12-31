@@ -241,6 +241,7 @@ enum PlayerPipelineWording {
         case "Stereo Expand": return L10n.pipelineStereoExpand
         case "Buffers": return L10n.pipelineBuffers
         case "Output API": return L10n.pipelineOutputApi
+        case "Playback Mode": return L10n.tr("pipeline_playback_mode")
         case "Bit-exact": return L10n.pipelineBitExact
         case "Device Name": return L10n.pipelineDeviceName
         case "Spatial Audio": return L10n.spatialAudio
@@ -259,7 +260,8 @@ enum PlayerPipelineWording {
             equalizerDescription: settings.equalizerEnabled ? L10n.equalizer : nil,
             spatialAudio: settings.spatialAudio && tapped,
             loudnessNormalization: settings.loudnessNormalization && tapped,
-            playbackSpeed: settings.playbackSpeed,
+            playbackSpeed: settings.bitPerfectPlayback ? 1 : settings.playbackSpeed,
+            bitPerfectPlayback: settings.bitPerfectPlayback,
             tapped: tapped
         )
     }

@@ -19,10 +19,19 @@ public struct DownloadDeletion: Hashable, Sendable {
     }
 }
 
+/// Space used by one saved downloaded-audio format. A nil format is the unknown-format group.
+public struct DownloadedAudioFormatUsage: Hashable, Sendable, Identifiable {
+    public var format: String?
+    public var bytes: Int64
+    public var id: String { format.map { "format:\($0)" } ?? "unknown" }
+}
+
 /// How much space the library takes, for the Downloads screen and Settings → Storage.
 public struct DownloadStorageUsage: Hashable, Sendable {
     public var downloadedBytes: Int64
     public var downloadedCount: Int
+    /// Downloaded audio grouped by its saved format label, largest first.
+    public var downloadedFormats: [DownloadedAudioFormatUsage]
     public var importedBytes: Int64
     public var importedCount: Int
     /// Saved covers.
@@ -57,6 +66,9 @@ public struct DownloadStorageUsage: Hashable, Sendable {
 public final class DownloadLibrary {
     public let store: DownloadStore
 
+    /// Increments whenever a local audio file is written or removed, so an open Downloads page
+    /// refreshes even when a replacement keeps the same path and metadata.
+    public private(set) var fileRevision = 0
     /// videoId → the file saved for it, relative to the store root. One file can answer to more
     /// than one id (see ``remember(asked:fetched:file:downloadFormat:artworkPath:)``).
     public private(set) var saved: [String: String] = [:] {
@@ -68,6 +80,8 @@ public final class DownloadLibrary {
     public private(set) var collections: [String: SavedCollection] = [:] {
         didSet { shelfPlaylists = nil }
     }
+    /// Album and playlist grouping keys pinned in the Downloads Albums tab.
+    public private(set) var pinnedAlbumKeys: Set<String> = []
     /// ``savedPlaylists(onDisk:)`` against the record, until ``saved`` or ``collections`` change. The
     /// Library page asks on every pass of its body, and each answer is a filter, a sort and a file
     /// check per playlist.
@@ -89,6 +103,7 @@ public final class DownloadLibrary {
         var saved: [String: String] = [:]
         var records: [String: SavedTrackRecord] = [:]
         var collections: [String: SavedCollection] = [:]
+        var pinnedAlbumKeys: Set<String>?
         var individualDownloads: Set<String>?
     }
 
@@ -100,7 +115,7 @@ public final class DownloadLibrary {
 
     private func retryLoad() {
         guard loadFailed else { return }
-        let hasPending = !saved.isEmpty || !records.isEmpty || !collections.isEmpty || !individualDownloads.isEmpty
+        let hasPending = !saved.isEmpty || !records.isEmpty || !collections.isEmpty || !pinnedAlbumKeys.isEmpty || !individualDownloads.isEmpty
         do {
             if let persisted = try store.records.load(Persisted.self, from: Self.fileName) {
                 saved = persisted.saved.merging(saved) { _, pending in pending }
@@ -112,6 +127,7 @@ public final class DownloadLibrary {
                     merged.artworkPath = pending.artworkPath ?? stored.artworkPath
                     return merged
                 }
+                pinnedAlbumKeys.formUnion(persisted.pinnedAlbumKeys ?? [])
                 // Older records only identify collections. Preserve standalone tracks as individual
                 // downloads; earlier individual taps on a shared track cannot be reconstructed.
                 let standalone = Set(persisted.saved.keys).subtracting(persisted.collections.values.flatMap(\.videoIds))
@@ -198,6 +214,7 @@ public final class DownloadLibrary {
         var url: URL
         var exists = false
         var modifiedMillis: Int64?
+        var fileSizeBytes: Int64?
         var artwork: URL?
     }
 
@@ -217,7 +234,7 @@ public final class DownloadLibrary {
             guard store.exists(relativePath: record.path) else { return ListedFile(record: record, url: url) }
             let artwork = record.artworkPath.flatMap { store.exists(relativePath: $0) ? store.url(forRelativePath: $0) : nil }
             return ListedFile(record: record, url: url, exists: true, modifiedMillis: DownloadStore.modificationMillis(url),
-                              artwork: artwork)
+                              fileSizeBytes: store.size(relativePath: record.path), artwork: artwork)
         }
     }
 
@@ -236,7 +253,8 @@ public final class DownloadLibrary {
             }
             let dates = resolvedDownloadDates(persistedAddedSeconds: record.dateAddedSeconds, fileModifiedMillis: file.modifiedMillis)
             if record.dateAddedSeconds == nil, let added = dates.added { migratedAdded[record.path] = added }
-            result.append(song(for: record, url: file.url, dates: dates, artwork: file.artwork))
+            result.append(song(for: record, url: file.url, dates: dates, artwork: file.artwork,
+                               fileSizeBytes: file.fileSizeBytes))
         }
         // Looked at again before the record goes: ``listSongs(includeImported:)`` saw the disk a
         // moment ago, and a track saved again to the same path since then keeps its record.
@@ -290,7 +308,8 @@ public final class DownloadLibrary {
     }
 
     /// `artwork` is the saved cover's file when it is there.
-    private func song(for record: SavedTrackRecord, url: URL, dates: (added: Int64?, modified: Int64?), artwork: URL?) -> Song {
+    private func song(for record: SavedTrackRecord, url: URL, dates: (added: Int64?, modified: Int64?), artwork: URL?,
+                      fileSizeBytes: Int64? = nil) -> Song {
         Song(
             videoId: record.videoId,
             title: record.title,
@@ -301,8 +320,10 @@ public final class DownloadLibrary {
             localUri: url.absoluteString,
             downloadFormat: record.downloadFormat,
             localPath: url.path(percentEncoded: false),
+            localFileSizeBytes: fileSizeBytes ?? DownloadStore.fileSize(url),
             localDateAddedSeconds: dates.added,
-            localDateModifiedSeconds: dates.modified
+            localDateModifiedSeconds: dates.modified,
+            isExplicit: record.isExplicit
         )
     }
 
@@ -343,12 +364,14 @@ public final class DownloadLibrary {
                 artworkPath: artworkPath ?? records[song.videoId]?.artworkPath,
                 durationText: song.durationText,
                 albumName: album,
+                isExplicit: song.isExplicit,
                 path: path,
                 downloadFormat: downloadFormat,
                 dateAddedSeconds: added,
                 origin: .download
             )
         }
+        fileRevision &+= 1
         persist()
     }
 
@@ -381,6 +404,7 @@ public final class DownloadLibrary {
         retryLoad()
         saved[record.videoId] = record.path
         records[record.videoId] = record
+        fileRevision &+= 1
         persist()
     }
 
@@ -388,6 +412,12 @@ public final class DownloadLibrary {
     func importedRecord(where matches: (SavedTrackRecord) -> Bool) -> SavedTrackRecord? {
         retryLoad()
         return records.values.first { $0.origin == .imported && matches($0) }
+    }
+
+    private struct AlbumRemovalPlan {
+        let collectionID: String?
+        let videoIDs: [String]
+        let filePaths: Set<String>
     }
 
     // MARK: Deleting
@@ -450,6 +480,7 @@ public final class DownloadLibrary {
             saved.removeValue(forKey: id)
             records.removeValue(forKey: id)
         }
+        fileRevision &+= 1
         if persisting { persist() }
     }
 
@@ -522,6 +553,95 @@ public final class DownloadLibrary {
         })
         persist()
         return result
+    }
+
+    /// Bytes expected to be freed by removing an album row from Settings → Storage.
+    /// Returns nil when the key no longer identifies a downloaded album.
+    public func estimatedBytesFreedByDeletingAlbum(key: String) -> Int64? {
+        guard let plan = albumRemovalPlan(for: key) else { return nil }
+        return estimatedFreedBytes(for: plan)
+    }
+
+    /// Remove a recorded album or an album inferred from track tags, while keeping files referenced
+    /// by another collection, an individual download, or another saved identity for the same path.
+    @discardableResult
+    public func deleteAlbum(key: String) -> DownloadDeletion? {
+        guard let plan = albumRemovalPlan(for: key) else { return nil }
+        if let collectionID = plan.collectionID {
+            collections.removeValue(forKey: collectionID)
+        }
+        let ids = plan.videoIDs.filter { id in
+            guard let path = saved[id] ?? records[id]?.path else { return false }
+            return plan.filePaths.contains(path)
+        }
+        let result = delete(ids)
+        persist()
+        return result
+    }
+
+    private func albumRemovalPlan(for key: String) -> AlbumRemovalPlan? {
+        retryLoad()
+        guard !loadFailed else { return nil }
+
+        let collectionID: String?
+        let videoIDs: [String]
+        if key.hasPrefix("asked:") {
+            let id = String(key.dropFirst("asked:".count))
+            guard let collection = collections[id], !collection.playlist else { return nil }
+            collectionID = id
+            videoIDs = collection.videoIds
+        } else if key.hasPrefix("tagged:") {
+            let albumName = String(key.dropFirst("tagged:".count))
+            collectionID = nil
+            videoIDs = records.values
+                .filter { $0.origin == .download && $0.albumName == albumName }
+                .map(\.videoId)
+        } else {
+            return nil
+        }
+
+        let targetIDs = Set(videoIDs)
+        var pathByID = saved
+        for record in records.values { pathByID[record.videoId] = record.path }
+
+        let retainedIDs = Set(collections
+            .filter { $0.key != collectionID }
+            .flatMap { $0.value.videoIds })
+            .union(individualDownloads)
+        var protectedPaths = Set(retainedIDs.compactMap { pathByID[$0] })
+        protectedPaths.formUnion(pathByID.compactMap { id, path in targetIDs.contains(id) ? nil : path })
+        let filePaths = Set(videoIDs.compactMap { pathByID[$0] }).subtracting(protectedPaths)
+        return AlbumRemovalPlan(collectionID: collectionID, videoIDs: videoIDs, filePaths: filePaths)
+    }
+
+    private func estimatedFreedBytes(for plan: AlbumRemovalPlan) -> Int64 {
+        let audioBytes = plan.filePaths.reduce(Int64(0)) { $0 + store.size(relativePath: $1) }
+        let remainingRecords = records.values.filter { !plan.filePaths.contains($0.path) }
+        let remainingCollections = collections.values.filter { $0.id != plan.collectionID }
+        let usedArtwork = Set(remainingRecords.compactMap(\.artworkPath) + remainingCollections.compactMap(\.artworkPath))
+        let artworkNames = (try? FileManager.default.contentsOfDirectory(atPath: store.artworkDirectory.path(percentEncoded: false))) ?? []
+        let artworkBytes = artworkNames.filter { !$0.hasPrefix(".") }.reduce(Int64(0)) { total, name in
+            let path = "\(DownloadStore.artworkFolder)/\(name)"
+            return total + (usedArtwork.contains(path) ? 0 : store.size(relativePath: path))
+        }
+        return audioBytes + artworkBytes
+    }
+
+    /// Pin or unpin a release in the Downloads Albums tab. The key is the same stable identity
+    /// ``LocalAlbumGroup/key`` uses, so a whole download and an inferred album group stay distinct.
+    @discardableResult
+    public func togglePinnedAlbum(_ key: String) -> Bool {
+        retryLoad()
+        guard !loadFailed else { return false }
+        let isPinned: Bool
+        if pinnedAlbumKeys.remove(key) != nil {
+            isPinned = false
+        } else {
+            pinnedAlbumKeys.insert(key)
+            isPinned = true
+        }
+        persist()
+        return isPinned
     }
 
     /// The page id a downloaded playlist opens under. Under `local:` so the rest of the app knows it
@@ -604,30 +724,96 @@ public final class DownloadLibrary {
     /// What the library takes on disk right now.
     public func storageUsage() -> DownloadStorageUsage {
         retryLoad()
-        var usage = DownloadStorageUsage(downloadedBytes: 0, downloadedCount: 0, importedBytes: 0, importedCount: 0,
-                                         artworkBytes: 0, partialBytes: 0, availableBytes: nil)
-        var counted = Set<String>()
-        for record in records.values where counted.insert(record.path).inserted {
-            let size = store.size(relativePath: record.path)
+        return Self.measureStorageUsage(records: Array(records.values), store: store)
+    }
+
+    /// The same report with filesystem work off the main actor, for the Settings storage screen.
+    public func storageUsageAsync() async -> DownloadStorageUsage {
+        retryLoad()
+        let records = Array(records.values)
+        let store = self.store
+        return await Task.detached(priority: .utility) {
+            Self.measureStorageUsage(records: records, store: store)
+        }.value
+    }
+
+    /// Bytes in `.part` files that no queued or running job can resume.
+    func estimatedAbandonedPartialTransferBytes(keepingFileNames: Set<String>) -> Int64 {
+        abandonedPartialTransferFiles(keepingFileNames: keepingFileNames).reduce(Int64(0)) {
+            $0 + DownloadStore.fileSize($1)
+        }
+    }
+
+    /// Remove abandoned `.part` files, leaving every file named by a queued or running job alone.
+    @discardableResult
+    func removeAbandonedPartialTransferFiles(keepingFileNames: Set<String>) -> Int64 {
+        abandonedPartialTransferFiles(keepingFileNames: keepingFileNames).reduce(Int64(0)) { total, file in
+            let relativePath = "\(DownloadStore.tracksFolder)/\(file.lastPathComponent)"
+            return total + store.delete(relativePath: relativePath)
+        }
+    }
+
+    private func abandonedPartialTransferFiles(keepingFileNames: Set<String>) -> [URL] {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: store.tracksDirectory.path(percentEncoded: false)) else { return [] }
+        return names
+            .filter { $0.hasSuffix(".part") && !keepingFileNames.contains($0) }
+            .map { store.tracksDirectory.appending(path: $0, directoryHint: .notDirectory) }
+    }
+
+    private nonisolated static func measureStorageUsage(records: [SavedTrackRecord], store: DownloadStore) -> DownloadStorageUsage {
+        var usage = DownloadStorageUsage(downloadedBytes: 0, downloadedCount: 0, downloadedFormats: [],
+                                         importedBytes: 0, importedCount: 0, artworkBytes: 0, partialBytes: 0,
+                                         availableBytes: nil)
+        let recordsByPath = Dictionary(grouping: records, by: \.path)
+        var formatBytes: [String: Int64] = [:]
+        var unknownFormatBytes: Int64 = 0
+        for (path, pathRecords) in recordsByPath {
+            let size = store.size(relativePath: path)
             guard size > 0 else { continue }
-            switch record.origin {
-            case .download:
+            if pathRecords.contains(where: { $0.origin == .download }) {
                 usage.downloadedBytes += size
                 usage.downloadedCount += 1
-            case .imported:
+                let format = pathRecords
+                    .filter { $0.origin == .download }
+                    .compactMap { Self.storageFormatGroup(from: $0.downloadFormat) }
+                    .sorted()
+                    .first
+                if let format {
+                    formatBytes[format, default: 0] += size
+                } else {
+                    unknownFormatBytes += size
+                }
+            } else {
                 usage.importedBytes += size
                 usage.importedCount += 1
             }
         }
-        usage.artworkBytes = Self.directorySize(store.artworkDirectory) { _ in true }
-        usage.partialBytes = Self.directorySize(store.tracksDirectory) { $0.hasSuffix(".part") }
-            + Self.directorySize(store.stagingDirectory) { _ in true }
+        usage.downloadedFormats = formatBytes.map { DownloadedAudioFormatUsage(format: $0.key, bytes: $0.value) }
+            + (unknownFormatBytes > 0 ? [DownloadedAudioFormatUsage(format: nil, bytes: unknownFormatBytes)] : [])
+        usage.downloadedFormats.sort { lhs, rhs in
+            if lhs.bytes != rhs.bytes { return lhs.bytes > rhs.bytes }
+            switch (lhs.format, rhs.format) {
+            case let (left?, right?): return left < right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return false
+            }
+        }
+        usage.artworkBytes = directorySize(store.artworkDirectory) { _ in true }
+        usage.partialBytes = directorySize(store.tracksDirectory) { $0.hasSuffix(".part") }
+            + directorySize(store.stagingDirectory) { _ in true }
         let values = try? store.root.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         usage.availableBytes = values?.volumeAvailableCapacityForImportantUsage
         return usage
     }
 
-    private static func directorySize(_ directory: URL, including: (String) -> Bool) -> Int64 {
+    /// Blank badges remain explicitly unknown; otherwise preserve the saved format label.
+    private nonisolated static func storageFormatGroup(from badge: String?) -> String? {
+        guard let badge = badge?.trimmingCharacters(in: .whitespacesAndNewlines), !badge.isEmpty else { return nil }
+        return badge
+    }
+
+    private nonisolated static func directorySize(_ directory: URL, including: (String) -> Bool) -> Int64 {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return 0 }
         return names.filter(including).reduce(0) { $0 + DownloadStore.fileSize(directory.appending(path: $1)) }
     }
@@ -637,7 +823,8 @@ public final class DownloadLibrary {
     private func persist() {
         guard !loadFailed else { return }
         do {
-            try store.records.save(Persisted(saved: saved, records: records, collections: collections, individualDownloads: individualDownloads), to: Self.fileName)
+            try store.records.save(Persisted(saved: saved, records: records, collections: collections,
+                                             pinnedAlbumKeys: pinnedAlbumKeys, individualDownloads: individualDownloads), to: Self.fileName)
         } catch {
             DebugLog.e("Downloads", "could not save the download library", error: error)
         }

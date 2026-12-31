@@ -282,6 +282,32 @@ final class SignalPathWiringTests: XCTestCase {
         XCTAssertEqual(harness.engine.signalPath, .processed)
     }
 
+    func testBitPerfectModeBypassesDSPAndRestoresPlaybackPreferencesWhenDisabled() async throws {
+        let harness = PlayerHarness(test: self)
+        harness.settings.equalizerEnabled = true
+        harness.settings.spatialAudio = true
+        harness.settings.loudnessNormalization = true
+        harness.settings.skipSilence = true
+        harness.settings.crossfadeSeconds = 5
+        harness.settings.smartFadeEnabled = true
+        harness.settings.playbackSpeed = 1.5
+        harness.settings.bitPerfectPlayback = true
+        await waitUntil("best-effort mode settings apply") {
+            harness.engine.rate == 1 && harness.engine.crossfadeDuration == 0
+                && !harness.engine.skipSilence && !harness.engine.automixEnabled
+        }
+
+        let song = try harness.song("kkkkkkkkkk1", format: .wav)
+        harness.player.play([song], startAt: 0)
+        await waitUntil("the item bypasses the app DSP tap") { harness.engine.signalPath == .dspBypassed }
+
+        harness.settings.bitPerfectPlayback = false
+        await waitUntil("normal playback settings return") {
+            harness.engine.signalPath == .processed && harness.engine.rate == 1.5
+                && harness.engine.crossfadeDuration == 5 && harness.engine.skipSilence && harness.engine.automixEnabled
+        }
+    }
+
     func testTheProcessorOnlyAltersWhatItWouldChange() {
         var dsp = AudioDSPSettings()
         dsp.loudnessNormalization = true

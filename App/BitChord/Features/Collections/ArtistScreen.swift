@@ -63,6 +63,7 @@ struct ArtistScreen: View {
         let artHeight = detailArtHeight(size: size, topInset: topInset, isArtist: true)
         let songs = page.songs.value ?? []
         ScrollView {
+            TabBarScrollOffsetReader()
             // The header outside the lazy stack, so its scroll reading survives it going out of
             // sight (see AlbumPlaylistScreen).
             VStack(spacing: 0) {
@@ -97,6 +98,7 @@ struct ArtistScreen: View {
             }
             }
         }
+        .minimizesTabBarOnScroll()
         .collectionsListBottomInset()
         .ignoresSafeArea(edges: .top)
     }
@@ -265,6 +267,7 @@ struct ArtistShelfGridPage: View {
             let count = CollectionsMetrics.gridColumns(available: available)
             let columns = Array(repeating: GridItem(.flexible(), spacing: CollectionsMetrics.gridSpacing, alignment: .top), count: count)
             ScrollView {
+                TabBarScrollOffsetReader()
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(Array(shelf.items.enumerated()), id: \.offset) { _, item in
                         SectionCard(item: item, palette: palette, width: nil)
@@ -275,6 +278,7 @@ struct ArtistShelfGridPage: View {
                 .padding(.horizontal, CollectionsMetrics.gutter)
                 .padding(.vertical, 16)
             }
+            .minimizesTabBarOnScroll()
             .collectionsListBottomInset()
         }
         .background(palette.backgroundColor.ignoresSafeArea())

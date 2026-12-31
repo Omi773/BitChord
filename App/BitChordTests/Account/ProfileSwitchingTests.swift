@@ -88,8 +88,8 @@ final class ProfileSwitchingTests: XCTestCase {
         XCTAssertFalse(TopBarPlacement(tab: .home, route: .settings, path: [.settings]).showsUpdate)
     }
 
-    /// Android's bar has the sort left of the photo, on album and playlist pages and "Show all" grids.
-    func testTheSortButtonIsTheBarsOnAlbumsPlaylistsAndShowAllOnly() {
+    /// The native sort control is on Library and its list pages, plus album and playlist pages.
+    func testTheSortButtonIsAvailableOnLibraryAndItsLists() {
         func sort(_ route: AppRoute, path: [AppRoute]? = nil) -> TopBarPlacement.SortButton? {
             TopBarPlacement(tab: .library, route: route, path: path ?? [route]).sortButton
         }
@@ -98,8 +98,8 @@ final class ProfileSwitchingTests: XCTestCase {
         let local = LocalBrowseID.playlistPrefix + "1"
         XCTAssertEqual(sort(.playlist(browseId: local, seed: nil)), .songs(browseId: local))
         XCTAssertEqual(sort(.libraryShowAll(browseId: "x", title: "Albums")), .library)
+        XCTAssertEqual(TopBarPlacement(tab: .library, route: nil, path: []).sortButton, .library)
         XCTAssertNil(sort(.settings))
-        XCTAssertNil(TopBarPlacement(tab: .library, route: nil, path: []).sortButton)
         let album = AppRoute.album(browseId: "MPREb_1", seed: nil)
         XCTAssertNil(sort(album, path: [.settings, album]), "nothing shows under Settings")
     }

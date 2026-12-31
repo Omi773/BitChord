@@ -1,4 +1,5 @@
 import BitChordCore
+import Downloads
 import Integrations
 import PlaybackQueue
 import SwiftUI
@@ -8,8 +9,9 @@ import SwiftUI
 ///
 /// Opened from a release page's own More circle, a Search row's More action, a hold on a surface the
 /// held menu (``browseContextMenu(_:)``, the same rows) has not reached yet, or that menu's Rename.
-/// From a card: Play, Shuffle, Play next, Add to queue, Download all, Open, Share, Pin; from the page itself Play,
-/// Shuffle and Open are the buttons beside the one that opened it, so they are left off. The
+/// From a card: Play, Shuffle, Play next, Add to queue, Download all, Open, Share, Pin; a Downloads album row
+/// also offers Pin/Unpin for its local grouping. From the page itself Play, Shuffle and Open are already beside
+/// the one that opened it, so they are left off. The
 /// account's own playlists and those kept on this device add Rename (a panel in place) and Delete
 /// (asked a second time, in place: the one loss in the app a second tap can't undo); a device
 /// playlist also has Download all but no Share; a release downloaded whole adds Delete download.
@@ -33,14 +35,15 @@ struct BrowseActionsSheet: View {
 
     /// The page's own rows, when the page's More circle opened this (see
     /// ``CollectionsStore/pageMenuContext``).
-    private var context: [Song]? {
+    private var context: CollectionsPageMenuContext? {
         guard let pending = store.pageMenuContext, pending.browseId == item.browseId else { return nil }
-        return pending.songs
+        return pending
     }
 
     /// False when opened from the page it would navigate to (BrowseTarget's `fromCard`).
     private var fromCard: Bool { context == nil }
-    private var songs: [Song] { context ?? [] }
+    private var songs: [Song] { context?.songs ?? [] }
+    private var queueSongs: [Song]? { context?.queueSongs }
     private var remote: Bool { !LocalBrowseID.isLocal(item.browseId) }
     /// Whose playlist this is, read live: only a playlist the account made can be renamed or deleted,
     /// and the answer for a card arrives after the sheet is up.
@@ -114,10 +117,10 @@ struct BrowseActionsSheet: View {
             }
         }
         SheetActionRow(symbol: AppSymbol.playNext, label: L10n.playNext, identifier: "browseActions.playNext") {
-            act { player.playNext($0) }
+            act({ player.playNext($0) }, knownSongs: queueSongs)
         }
         SheetActionRow(symbol: AppSymbol.addToQueue, label: L10n.addToQueue, identifier: "browseActions.addToQueue") {
-            act { player.addToQueue($0) }
+            act({ player.addToQueue($0) }, knownSongs: queueSongs)
         }
         if remote || device != nil {
             downloadAllRow
@@ -149,6 +152,14 @@ struct BrowseActionsSheet: View {
                 if !nowPinned && !pinned {
                     player.notice = QueueNotice(message: L10n.pinnedPlaylistLimit(AppSettings.maxPinnedPlaylists), symbol: AppSymbol.pin)
                 }
+                close()
+            }
+        }
+        if let key = context?.downloadAlbumKey {
+            let pinned = model.downloadLibrary.pinnedAlbumKeys.contains(key)
+            SheetActionRow(symbol: pinned ? "pin.slash" : AppSymbol.pin, label: pinned ? L10n.unpin : L10n.pin,
+                           identifier: "browseActions.pinDownloadedAlbum") {
+                model.downloadLibrary.togglePinnedAlbum(key)
                 close()
             }
         }
@@ -209,8 +220,9 @@ struct BrowseActionsSheet: View {
     }
 
     /// Closes the menu, then hands `action` the release's tracks (fetched first for a card).
-    private func act(_ action: @escaping ([Song]) -> Void) {
-        let known = songs
+    private func act(_ action: @escaping ([Song]) -> Void, knownSongs: [Song]? = nil) {
+        let known = knownSongs ?? songs
+        guard fromCard || !known.isEmpty else { return }
         close()
         Task {
             switch await store.songs(for: item, known: known) {

@@ -82,6 +82,7 @@ final class DownloadsDemoService: DownloadsService {
         guard let item = session.item(videoId) else { return }
         session.queued(item.song, from: item.from)
     }
+    func reorderPendingDownloads(_ orderedVideoIDs: [String]) { session.reorderQueued(orderedVideoIDs) }
     var isWaitingForWiFi: Bool { live?.isWaitingForWiFi ?? false }
 
     var canUploadToWebDAV: Bool { true }

@@ -199,7 +199,10 @@ struct NowPlayingScreen: View {
             .presentationBackground(.ultraThinMaterial)
             .preferredColorScheme(.dark)
         case .pipeline:
-            AudioPipelineSheet(pipeline: AudioPipelineSheet.build(player: player, settings: settings), isPlaying: player.isPlaying)
+            AudioPipelineSheet(
+                makePipeline: { AudioPipelineSheet.build(player: player, settings: settings) },
+                isPlaying: player.isPlaying
+            )
                 .presentationDetents([.large])
                 .presentationBackground(.ultraThinMaterial)
                 .preferredColorScheme(.dark)

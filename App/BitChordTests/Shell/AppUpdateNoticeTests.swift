@@ -54,6 +54,87 @@ final class AppUpdateNoticeTests: XCTestCase {
         XCTAssertNil(router.sheet)
     }
 
+    func testDisabledAutomaticChecksDoNotMakeARequest() async {
+        let stub = HTTPRecordingStub { _ in
+            .json(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#)
+        }
+        let notice = AppUpdateNotice()
+        notice.checkOnce(enabled: false, after: .zero, session: stub.session)
+        await Task.yield()
+        XCTAssertTrue(stub.requests.isEmpty)
+        XCTAssertNil(notice.available)
+    }
+
+    func testTurningChecksOffCancelsThePendingCheckAndClearsAnOffer() async {
+        let stub = HTTPRecordingStub { _ in
+            .json(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#)
+        }
+        let notice = AppUpdateNotice()
+        notice.checkOnce(after: .seconds(30), session: stub.session)
+        notice.checkOnce(enabled: false, session: stub.session)
+        notice.checkOnce(after: .zero, session: stub.session)
+        await waitUntil("the re-enabled preference checks once") { notice.available != nil }
+        XCTAssertEqual(stub.requests.count, 1, "the canceled delayed check never reaches the network")
+
+        notice.checkOnce(enabled: false, session: stub.session)
+        XCTAssertNil(notice.available)
+        XCTAssertFalse(notice.isWaitingToShow)
+    }
+
+    func testManualCheckPresentsTheNormalReleaseNotice() async throws {
+        let stub = HTTPRecordingStub { _ in
+            .json(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#)
+        }
+        let notice = AppUpdateNotice(), router = AppRouter()
+        let result = await notice.checkManually(in: router, session: stub.session,
+                                                currentVersion: "1.0", currentBuild: "4")
+        let update = try XCTUnwrap(notice.available)
+        XCTAssertEqual(result, .updateAvailable)
+        XCTAssertEqual(router.sheet, .update(update))
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
+    func testManualCheckReportsWhenTheInstalledBuildIsCurrent() async {
+        let stub = HTTPRecordingStub { _ in
+            .json(#"{"apps":[{"versions":[{"version":"1.0","buildVersion":"4","localizedDescription":"Current"}]}]}"#)
+        }
+        let notice = AppUpdateNotice(), router = AppRouter()
+        let result = await notice.checkManually(in: router, session: stub.session,
+                                                currentVersion: "1.0", currentBuild: "4")
+        XCTAssertEqual(result, .upToDate)
+        XCTAssertNil(notice.available)
+        XCTAssertNil(router.sheet)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
+    func testManualCheckReportsNetworkFailureInlineToItsCaller() async {
+        let stub = HTTPRecordingStub { _ in .status(503) }
+        let notice = AppUpdateNotice(), router = AppRouter()
+        let result = await notice.checkManually(in: router, session: stub.session,
+                                                currentVersion: "1.0", currentBuild: "4")
+        XCTAssertEqual(result, .failed)
+        XCTAssertNil(router.sheet)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
+    func testManualCheckIgnoresASecondRequestWhileOneIsRunning() async {
+        let stub = HTTPRecordingStub { _ in
+            .json(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#)
+        }
+        let notice = AppUpdateNotice(), router = AppRouter()
+        let first = Task {
+            await notice.checkManually(in: router, after: .milliseconds(100), session: stub.session,
+                                       currentVersion: "1.0", currentBuild: "4")
+        }
+        await waitUntil("the manual check is active") { notice.isManuallyChecking }
+        let duplicate = await notice.checkManually(in: router, session: stub.session,
+                                                   currentVersion: "1.0", currentBuild: "4")
+        let result = await first.value
+        XCTAssertEqual(duplicate, .alreadyChecking)
+        XCTAssertEqual(result, .updateAvailable)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
     /// A UI test launch checks nothing, so a release can't cover what the test drives.
     func testAUITestLaunchChecksNothing() async {
         let answer = #"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#

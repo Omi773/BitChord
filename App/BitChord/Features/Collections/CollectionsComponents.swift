@@ -1,4 +1,5 @@
 import BitChordCore
+import Downloads
 import SwiftUI
 import Theming
 
@@ -271,20 +272,57 @@ struct MessageState: View {
     }
 }
 
-/// The tick a row wears once its track is saved on this device (Common.kt's DownloadedBadge).
+/// The tick a row wears once its track is saved on this device, or its compact in-flight status.
 struct DownloadedBadge: View {
     let videoId: String
     let tint: Color
+    let library: DownloadLibrary?
+    let downloadStateProvider: (() -> DownloadState?)?
 
     @Environment(AppModel.self) private var model
 
+    init(videoId: String, tint: Color, library: DownloadLibrary? = nil,
+         downloadStateProvider: (() -> DownloadState?)? = nil) {
+        self.videoId = videoId
+        self.tint = tint
+        self.library = library
+        self.downloadStateProvider = downloadStateProvider
+    }
+
     var body: some View {
-        if CollectionsStore.shared(for: model).service.isDownloaded(videoId) {
+        let isDownloaded = (self.library ?? model.downloadLibrary).isDownloaded(videoId)
+        let downloadState = downloadStateProvider == nil ? model.downloads.active[videoId] : downloadStateProvider?()
+        if isDownloaded {
             Image(systemName: AppSymbol.downloaded)
                 .font(.system(size: 14))
                 .foregroundStyle(tint)
                 .padding(.leading, 8)
                 .accessibilityLabel(L10n.downloaded)
+        } else {
+            inFlightBadge(for: downloadState)
+        }
+    }
+
+    @ViewBuilder
+    private func inFlightBadge(for state: DownloadState?) -> some View {
+        switch state {
+        case .some(.queued):
+            Image(systemName: "arrow.down.circle")
+                .font(.system(size: 14))
+                .foregroundStyle(tint)
+                .padding(.leading, 8)
+                .accessibilityLabel(L10n.queued)
+                .accessibilityIdentifier("downloadBadge.queued")
+        case .some(.running(let fraction)):
+            ProgressView(value: fraction)
+                .progressViewStyle(.circular)
+                .tint(tint)
+                .frame(width: 14, height: 14)
+                .padding(.leading, 8)
+                .accessibilityLabel(L10n.downloading)
+                .accessibilityIdentifier("downloadBadge.progress")
+        case .some(.failed), nil:
+            EmptyView()
         }
     }
 }

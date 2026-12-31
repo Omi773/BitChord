@@ -1045,21 +1045,26 @@ final class PlayerController {
 
     private func bindSettings() {
         let settings = self.settings
-        trackers.append(ChangeTracker.track({ settings.crossfadeSeconds }) { [weak self] seconds in
+        trackers.append(ChangeTracker.track({ settings.bitPerfectPlayback }) { [weak self] enabled in
+            self?.engine.setBitPerfectPlaybackEnabled(enabled)
+        })
+        trackers.append(ChangeTracker.track({ settings.bitPerfectPlayback ? 0 : settings.crossfadeSeconds }) { [weak self] seconds in
             self?.engine.crossfadeDuration = TimeInterval(seconds)
         })
-        trackers.append(ChangeTracker.track({ settings.skipSilence }) { [weak self] on in
+        trackers.append(ChangeTracker.track({ settings.skipSilence && !settings.bitPerfectPlayback }) { [weak self] on in
             self?.engine.skipSilence = on
         })
-        trackers.append(ChangeTracker.track({ settings.playbackSpeed }) { [weak self] speed in
+        trackers.append(ChangeTracker.track({ settings.bitPerfectPlayback ? 1 : settings.playbackSpeed }) { [weak self] speed in
             self?.engine.rate = speed
         })
-        trackers.append(ChangeTracker.track({ settings.smartFadeEnabled }) { [weak self] on in
+        trackers.append(ChangeTracker.track({ settings.smartFadeEnabled && !settings.bitPerfectPlayback }) { [weak self] on in
             self?.engine.automixEnabled = on
         })
         trackers.append(ChangeTracker.track({ AudioDSPSettings.from(settings) }) { [weak self] dsp in
             guard let self else { return }
-            for processor in self.processors { processor.apply(dsp, automix: settings.smartFadeEnabled) }
+            for processor in self.processors {
+                processor.apply(dsp, automix: settings.smartFadeEnabled && !settings.bitPerfectPlayback)
+            }
             self.engine.audioProcessingDidChange()
         })
     }

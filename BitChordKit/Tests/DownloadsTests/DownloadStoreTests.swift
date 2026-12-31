@@ -10,6 +10,7 @@ final class DownloadNamingTests: XCTestCase {
         let old = try JSONDecoder().decode(SavedTrackRecord.self, from: Data(#"{"videoId":"abc","title":"Song","artist":"Artist","path":"Tracks/song.m4a"}"#.utf8))
         XCTAssertNil(old.dateAddedSeconds)
         XCTAssertNil(old.albumName)
+        XCTAssertNil(old.isExplicit)
         XCTAssertEqual(old.origin, .download)
     }
 

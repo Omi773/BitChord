@@ -77,6 +77,7 @@ protocol DownloadsService: AnyObject {
     func importFiles(at urls: [URL]) async -> LocalImportResult
     func cancelDownload(_ videoId: String)
     func retryDownload(_ videoId: String)
+    func reorderPendingDownloads(_ orderedVideoIDs: [String])
     /// Whether the queue is holding for Wi-Fi (Wi-Fi only on, connection metered) — the held row's
     /// "why it isn't moving" label on the manager sheet.
     var isWaitingForWiFi: Bool { get }
@@ -143,6 +144,7 @@ final class LiveDownloadsService: DownloadsService {
         var hasher = Hasher()
         hasher.combine(library.saved)
         hasher.combine(library.records.count)
+        hasher.combine(library.fileRevision)
         hasher.combine(library.collections.keys.sorted())
         return hasher.finalize()
     }
@@ -161,6 +163,7 @@ final class LiveDownloadsService: DownloadsService {
 
     func cancelDownload(_ videoId: String) { model.downloads.cancel(videoId) }
     func retryDownload(_ videoId: String) { model.downloads.retry(videoId) }
+    func reorderPendingDownloads(_ orderedVideoIDs: [String]) { model.downloads.reorderPending(orderedVideoIDs) }
     var isWaitingForWiFi: Bool { model.downloads.isWaitingForWiFi }
 
     var canUploadToWebDAV: Bool { WebDavConfig.isConfigured(settings.webdavUrl) }

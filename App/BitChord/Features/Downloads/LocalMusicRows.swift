@@ -143,6 +143,7 @@ struct LocalSongRow: View {
     var isCurrent = false
     var isPlaying = false
     var isDownloaded = false
+    var fileSizeBytes: Int64? = nil
     let onTap: () -> Void
     let onHold: () -> Void
     let onMore: () -> Void
@@ -159,6 +160,12 @@ struct LocalSongRow: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if let fileSizeBytes {
+                    Text(DownloadStorageUsage.formatted(fileSizeBytes))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
@@ -245,6 +252,7 @@ struct LocalSongCard: View {
     var selected = false
     var isCurrent = false
     var isPlaying = false
+    var fileSizeBytes: Int64? = nil
     let onTap: () -> Void
     let onHold: () -> Void
 
@@ -265,6 +273,12 @@ struct LocalSongCard: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+            if let fileSizeBytes {
+                Text(DownloadStorageUsage.formatted(fileSizeBytes))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         .padding(4)
         .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -360,6 +374,26 @@ struct LocalArtistCard: View {
 
 // MARK: - Albums
 
+/// A downloaded album title with the explicit marker when any of its tracks is explicit.
+private struct ExplicitAlbumTitle: View {
+    let album: LocalAlbumGroup
+    var font: Font = .callout.weight(.semibold)
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(album.title)
+                .font(font)
+                .lineLimit(1)
+            if album.isExplicit {
+                Image(systemName: AppSymbol.explicit)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Explicit")
+            }
+        }
+    }
+}
+
 /// "Playlist · 12 songs", "Artist · 12 songs" or just "12 songs" (AlbumRow's credit line). A
 /// playlist's tracks are off forty different releases, so the first one's artist is not a credit
 /// for it — the kind of thing it is says more, and is true.
@@ -404,63 +438,104 @@ struct CollectionArtwork: View {
 struct LocalAlbumRow: View {
     let album: LocalAlbumGroup
     var selected = false
+    var fileSizeBytes: Int64? = nil
     let onTap: () -> Void
     let onHold: () -> Void
+    var onMore: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 14) {
-            CollectionArtwork(album: album)
-                .frame(width: 48, height: 48)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(album.title)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1)
-                Text(albumCredit(album))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        HStack(spacing: 0) {
+            HStack(spacing: 14) {
+                CollectionArtwork(album: album)
+                    .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    ExplicitAlbumTitle(album: album)
+                    Text(albumCredit(album))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let fileSizeBytes {
+                        Text(DownloadStorageUsage.formatted(fileSizeBytes))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "checkmark.circle.fill" : "play.fill")
+                    .font(.system(size: selected ? 18 : 14))
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .accessibilityLabel(selected ? L10n.selected : "")
+                    .accessibilityHidden(!selected)
             }
+            .padding(.leading, AppTheme.gutter)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: selected ? "checkmark.circle.fill" : "play.fill")
-                .font(.system(size: selected ? 18 : 14))
-                .foregroundStyle(selected ? Color.accentColor : .secondary)
-                .accessibilityLabel(selected ? L10n.selected : "")
-                .accessibilityHidden(!selected)
+            .contentShape(Rectangle())
+            .modifier(TapAndHold(onTap: onTap, onHold: onHold))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("albumRow")
+            if let onMore {
+                Button(action: onMore) {
+                    Image(systemName: AppSymbol.more)
+                        .frame(width: 44, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.more)
+                .accessibilityIdentifier("albumRow.more")
+                .padding(.trailing, AppTheme.gutter)
+            }
         }
-        .padding(.horizontal, AppTheme.gutter)
-        .padding(.vertical, 10)
         .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .modifier(TapAndHold(onTap: onTap, onHold: onHold))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("albumRow")
     }
 }
 
 struct LocalAlbumCard: View {
     let album: LocalAlbumGroup
     var selected = false
+    var fileSizeBytes: Int64? = nil
     let onTap: () -> Void
     let onHold: () -> Void
+    var onMore: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            CollectionArtwork(album: album, cornerRadius: 12, glyphSize: 36, pixels: ArtworkSize.card)
-                .aspectRatio(1, contentMode: .fit)
-            Text(album.title)
-                .font(.callout.weight(.semibold))
-                .lineLimit(1)
-                .padding(.top, 8)
-            Text(albumCredit(album))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                CollectionArtwork(album: album, cornerRadius: 12, glyphSize: 36, pixels: ArtworkSize.card)
+                    .aspectRatio(1, contentMode: .fit)
+                ExplicitAlbumTitle(album: album)
+                    .padding(.top, 8)
+                Text(albumCredit(album))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if let fileSizeBytes {
+                    Text(DownloadStorageUsage.formatted(fileSizeBytes))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(4)
+            .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .modifier(TapAndHold(onTap: onTap, onHold: onHold))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("albumCard")
+            if let onMore {
+                Button(action: onMore) {
+                    Image(systemName: AppSymbol.more)
+                        .frame(width: 36, height: 36)
+                        .background(.regularMaterial, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.more)
+                .accessibilityIdentifier("albumCard.more")
+                .padding(10)
+            }
         }
-        .padding(4)
-        .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .modifier(TapAndHold(onTap: onTap, onHold: onHold))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("albumCard")
     }
 }

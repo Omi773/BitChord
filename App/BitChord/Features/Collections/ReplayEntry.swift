@@ -21,19 +21,15 @@ struct ReplayEntry: View {
                 .padding(.horizontal, CollectionsMetrics.gutter)
                 .padding(.vertical, 6)
         } else {
-            // ReplayCardRow: 300-wide cards 12 apart. The card itself is Social's port of
-            // ReplayCard.kt, so the Library and the Replay page draw the very same card.
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
-                    ForEach(cards, id: \.label) { card in
-                        ReplayWalletCard(card: card, holder: holder, memberSince: memberSince) { onOpen(card.page) }
-                            .frame(width: 300)
-                    }
+            // Keep Replay's wallet cards intact, but stack them with the Library's other full-width rows.
+            LazyVStack(spacing: 12) {
+                ForEach(cards, id: \.label) { card in
+                    ReplayWalletCard(card: card, holder: holder, memberSince: memberSince) { onOpen(card.page) }
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, CollectionsMetrics.gutter)
-                .padding(.vertical, 6)
             }
-            .scrollClipDisabled()
+            .padding(.horizontal, CollectionsMetrics.gutter)
+            .padding(.vertical, 6)
             .accessibilityIdentifier("library.replayCards")
         }
     }

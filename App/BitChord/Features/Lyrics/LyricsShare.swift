@@ -33,6 +33,29 @@ struct LyricsShareRequest: Identifiable, Sendable {
     var lines: [LyricsShareLine]
 }
 
+/// The selected passage formatted for the system's plain-text share sheet.
+struct LyricsPlainTextShare: Equatable, Sendable {
+    var title: String
+    var text: String
+}
+
+enum LyricsTextShare {
+    /// Credits first, then one selected lyric line per row. Empty lyric rows are omitted.
+    static func formattedText(song: Song, lines: [String]) -> String? {
+        let passage = lines
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !passage.isEmpty else { return nil }
+
+        let credits = [song.title, song.artist]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let heading = credits.joined(separator: "\n")
+        let lyrics = passage.joined(separator: "\n")
+        return heading.isEmpty ? lyrics : "\(heading)\n\n\(lyrics)"
+    }
+}
+
 /// How much text one card is allowed to hold: the picked words, in characters.
 ///
 /// About five short lines — the point where the size ladder still lands near its top rung and the
@@ -85,6 +108,19 @@ final class LyricsShareController {
     /// light Share up only to do nothing.
     var canShare: Bool {
         !overBudget && picks.contains { !(line(at: $0)?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }
+    }
+
+    /// Plain text is offered only for an unbroken run of selected lyric rows. The image-card flow
+    /// still accepts non-adjacent picks and marks their omissions on the card.
+    var plainTextShare: LyricsPlainTextShare? {
+        guard let song else { return nil }
+        let indices = picks.sorted()
+        guard !indices.isEmpty,
+              indices.allSatisfy({ line(at: $0) != nil }),
+              zip(indices, indices.dropFirst()).allSatisfy({ $1 == $0 + 1 }) else { return nil }
+        let selected = indices.compactMap { line(at: $0)?.text }
+        guard let text = LyricsTextShare.formattedText(song: song, lines: selected) else { return nil }
+        return LyricsPlainTextShare(title: song.title, text: text)
     }
 
     /// The characters the picks add up to (Android's `usedChars`).
@@ -217,20 +253,13 @@ final class LyricsShareController {
     }
 }
 
-/// The floating bar while lines are being picked: Cancel, and Share (Android: `LyricsPickBar`).
-///
-/// A pill over the words rather than a row in the controls, for the reason the translate disc floats
-/// too — the controls fade away on their own, and a mode that can vanish while it is still on reads
-/// as the panel having started ignoring taps.
-///
-/// Nothing else. No count of lines, no budget, no warning: what has been chosen is already said by
-/// the rows themselves, which light up, and what is left of the budget is not the reader's problem —
-/// a line that will not fit simply does not light up.
+/// The floating bar while lines are being picked. Text sharing uses the system share sheet; the
+/// photo action keeps the existing artwork-backed lyric card flow available alongside it.
 struct LyricsPickBar: View {
-    /// False until something is picked, and again once the pick is over budget.
-    let shareEnabled: Bool
+    let plainTextShare: LyricsPlainTextShare?
+    let cardShareEnabled: Bool
     let onCancel: () -> Void
-    let onShare: () -> Void
+    let onShareCard: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -239,11 +268,33 @@ struct LyricsPickBar: View {
                 onCancel()
             }
             .accessibilityIdentifier("lyrics.pick.cancel")
-            PickAction(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: shareEnabled) {
-                Haptics.shared.play(.select)
-                onShare()
+
+            ShareLink(item: plainTextShare?.text ?? "", subject: Text(plainTextShare?.title ?? "")) {
+                PickActionLabel(title: L10n.share, symbol: "text.bubble", accent: true,
+                                enabled: plainTextShare != nil)
             }
-            .accessibilityIdentifier("lyrics.pick.share")
+            .buttonStyle(.plain)
+            .disabled(plainTextShare == nil)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("lyrics.pick.shareText")
+
+            Button {
+                Haptics.shared.play(.select)
+                onShareCard()
+            } label: {
+                Image(systemName: "photo")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.white.opacity(cardShareEnabled ? 0.85 : 0.4))
+                    .frame(width: 52, height: 52)
+                    .background(.white.opacity(cardShareEnabled ? 0.10 : 0.05),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(!cardShareEnabled)
+            .accessibilityLabel(L10n.shareYourLyrics)
+            .accessibilityHint(L10n.lyricsShareDescription)
+            .accessibilityIdentifier("lyrics.pick.shareCard")
         }
         .padding(12)
         .background(Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x14 / 255).opacity(0.92),
@@ -254,38 +305,27 @@ struct LyricsPickBar: View {
     }
 }
 
-/// One button of ``LyricsPickBar``, in the player's own colours.
-///
-/// White alphas rather than the theme's, because that is what every other control in this player is
-/// drawn with, and a bar picked out of a different palette reads as a sheet borrowed from another
-/// app. Share is the solid one: it is the only thing the whole mode is for, and it should be the
-/// thing the eye lands on.
-private struct PickAction: View {
+/// The label styling shared by the pick bar's buttons and system ShareLink.
+private struct PickActionLabel: View {
     let title: String
     let symbol: String
-    /// The one that sends it, which is the one that should be reached for.
     let accent: Bool
     let enabled: Bool
-    let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                Text(title)
-                    .font(.headline.weight(.bold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(foreground)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 15)
-            .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+            Text(title)
+                .font(.headline.weight(.bold))
+                .lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
+        .foregroundStyle(foreground)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 15)
+        .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var background: Color {
@@ -293,12 +333,26 @@ private struct PickAction: View {
         return .white.opacity(enabled ? 0.10 : 0.05)
     }
 
-    /// The drawer's own base colour, so the label on the solid button reads as cut out of it rather
-    /// than as black paint laid over white.
     private var foreground: Color {
         if accent {
             return Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255).opacity(enabled ? 1 : 0.4)
         }
         return .white.opacity(enabled ? 0.85 : 0.4)
+    }
+}
+
+private struct PickAction: View {
+    let title: String
+    let symbol: String
+    let accent: Bool
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            PickActionLabel(title: title, symbol: symbol, accent: accent, enabled: enabled)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }

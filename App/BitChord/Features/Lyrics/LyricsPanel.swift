@@ -259,9 +259,10 @@ struct LyricsPanelContent: View {
             // The bar arrives and leaves without a transition of its own: it is an instruction over
             // the words, and one that has to be legible the instant it is on.
             if let share, share.picking {
-                LyricsPickBar(shareEnabled: share.canShare,
+                LyricsPickBar(plainTextShare: share.plainTextShare,
+                              cardShareEnabled: share.canShare,
                               onCancel: { share.cancel() },
-                              onShare: { share.share() })
+                              onShareCard: { share.share() })
             }
         }
         .onChange(of: lines, initial: true) {

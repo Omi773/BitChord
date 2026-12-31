@@ -14,6 +14,13 @@ enum DownloadsText {
     }
 
     static var noDownloadedTracks: String { tr("no_downloaded_tracks") }
+    static var retryFailed: String { tr("retry_failed") }
+    static var explicitOnly: String { tr("explicit_only") }
+    static var largestFilesFirst: String { tr("largest_files_first") }
+    static var albumOrder: String { tr("album_order") }
+    static var defaultAlbumOrder: String { tr("default_album_order") }
+    static var largestAlbumsFirst: String { tr("largest_albums_first") }
+    static var smallestAlbumsFirst: String { tr("smallest_albums_first") }
     static var offlineBackup: String { tr("offline_backup") }
     static var offlineBackupSubtitle: String { tr("offline_backup_subtitle") }
     static var offlineBackupEmpty: String { tr("offline_backup_empty") }
@@ -53,6 +60,8 @@ final class LocalMusicState {
         /// The release's own cover. Only a downloaded album or playlist has one worth showing — a
         /// tag-derived grouping's "artwork" is just whichever of its rows happened to be first.
         var artworkUrl: String?
+        /// The Downloads Albums row's stable key, when this page can pin its release.
+        var downloadAlbumKey: String? = nil
     }
 
     /// Whether this is the Downloads folder, where holding a row selects it.
@@ -61,6 +70,8 @@ final class LocalMusicState {
     var tab: Tab = .songs
     /// Narrows whichever tab is showing — songs by title/artist/album, artists and albums by name.
     var query = ""
+    /// Shows explicit tracks and albums containing explicit tracks in Downloads.
+    var explicitOnly = false
     private(set) var selectedIds: Set<String> = []
     /// Kept separately from the tracks selected: different albums can share tracks, so inferring an
     /// album's selection from its track ids made one held playlist appear to select unrelated albums.
@@ -155,7 +166,8 @@ final class LocalMusicState {
         if isSelecting {
             toggle(album)
         } else {
-            drillDown = DrillDown(label: album.title, songs: album.songs, artworkUrl: album.thumbnailUrl)
+            drillDown = DrillDown(label: album.title, songs: album.songs, artworkUrl: album.thumbnailUrl,
+                                  downloadAlbumKey: isDownloads ? album.key : nil)
         }
     }
 
@@ -178,6 +190,19 @@ final class LocalMusicState {
 
     func allSelected(of songs: [Song]) -> Bool {
         !songs.isEmpty && songs.allSatisfy { selectedIds.contains($0.videoId) }
+    }
+
+    /// The selected tracks in the order of the supplied Downloads listing.
+    func selectedSongs(from songs: [Song]) -> [Song] {
+        songs.filter { selectedIds.contains($0.videoId) }
+    }
+
+    /// The selected local files in listing order, without changing the selection.
+    func selectedLocalFileURLs(from songs: [Song]) -> [URL] {
+        selectedSongs(from: songs).compactMap { song in
+            guard let uri = song.localUri, let url = URL(string: uri), url.isFileURL else { return nil }
+            return url
+        }
     }
 
     /// "Select all" selects every track in the folder (the whole sorted list, not just the filter).
@@ -206,18 +231,26 @@ struct LocalMusicListing: Equatable {
         var songs: [Song]
         var collections: [DownloadedCollection]
         var sort: LocalMusicSort
+        var albumSort: DownloadedAlbumSort
         var query: String
+        var explicitOnly: Bool
+        var pinnedAlbumKeys: Set<String>
     }
 
-    init(songs all: [Song], collections: [DownloadedCollection], sort: LocalMusicSort, query: String) {
+    init(songs all: [Song], collections: [DownloadedCollection], sort: LocalMusicSort, query: String,
+         albumSort: DownloadedAlbumSort = .defaultOrder, explicitOnly: Bool = false, pinnedAlbumKeys: Set<String> = []) {
         sorted = LocalLibraryListing.sorted(all, by: sort)
-        songs = LocalLibraryListing.songs(sorted, matching: query)
+        let matchingSongs = LocalLibraryListing.songs(sorted, matching: query)
+        songs = explicitOnly ? matchingSongs.filter { $0.isExplicit == true } : matchingSongs
         artists = LocalLibraryListing.artists(in: sorted, matching: query)
-        albums = LocalLibraryListing.albums(in: sorted, collections: collections, matching: query)
+        let matchingAlbums = LocalLibraryListing.albums(in: sorted, collections: collections, matching: query,
+                                                        pinnedAlbumKeys: pinnedAlbumKeys, albumSort: albumSort)
+        albums = explicitOnly ? matchingAlbums.filter(\.isExplicit) : matchingAlbums
     }
 
     init(_ input: Input) {
-        self.init(songs: input.songs, collections: input.collections, sort: input.sort, query: input.query)
+        self.init(songs: input.songs, collections: input.collections, sort: input.sort, query: input.query,
+                  albumSort: input.albumSort, explicitOnly: input.explicitOnly, pinnedAlbumKeys: input.pinnedAlbumKeys)
     }
 }
 
@@ -229,6 +262,17 @@ extension LocalMusicSort {
         case .titleDesc: return L10n.sortTitleDescending
         case .dateAdded: return L10n.sortDateAdded
         case .dateModified: return L10n.sortDateModified
+        case .sizeDesc: return DownloadsText.largestFilesFirst
+        }
+    }
+}
+
+extension DownloadedAlbumSort {
+    var label: String {
+        switch self {
+        case .defaultOrder: return DownloadsText.defaultAlbumOrder
+        case .sizeDesc: return DownloadsText.largestAlbumsFirst
+        case .sizeAsc: return DownloadsText.smallestAlbumsFirst
         }
     }
 }

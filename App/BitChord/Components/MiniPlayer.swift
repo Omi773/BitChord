@@ -31,6 +31,8 @@ enum MiniPlayerSwipe: Hashable {
 /// The mini player. Shown by the tab shell only while something is loaded.
 struct MiniPlayer: View {
     let tab: AppTab
+    var isCompact = false
+    var matchedNamespace: Namespace.ID? = nil
 
     @Environment(PlayerController.self) private var player
     @Environment(AppRouter.self) private var router
@@ -53,9 +55,12 @@ struct MiniPlayer: View {
 
     private func content(_ song: Song) -> some View {
         let shape = Capsule(style: .continuous)
-        return HStack(spacing: 10) {
+        let artworkSize: CGFloat = isCompact ? 32 : 40
+        let controlSize: CGFloat = isCompact ? 34 : 40
+        return HStack(spacing: isCompact ? 8 : 10) {
             ArtworkImage(song: song, pixels: ArtworkSize.row)
-                .frame(width: 40, height: 40)
+                .frame(width: artworkSize, height: artworkSize)
+                .clipShape(RoundedRectangle(cornerRadius: AppTheme.artCorner, style: .continuous))
                 .opacity(router.nowPlaying.coversMiniArt ? 0 : 1)
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { rect in
                     router.nowPlaying.reportMiniArt(MiniArt(rect: rect, corner: AppTheme.artCorner), on: tab)
@@ -63,53 +68,60 @@ struct MiniPlayer: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(song.title)
-                        .font(AppTheme.Typeface.title)
+                        .font(isCompact ? .system(size: 14, weight: .semibold) : AppTheme.Typeface.title)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .accessibilityIdentifier("miniPlayer.title")
                     if song.isExplicit == true {
-                        Image(systemName: AppSymbol.explicit).font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: AppSymbol.explicit)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.8))
                     }
                 }
                 Text(song.artist)
-                    .font(AppTheme.Typeface.bodySmall)
-                    .foregroundStyle(.secondary)
+                    .font(isCompact ? .system(size: 12) : AppTheme.Typeface.bodySmall)
+                    .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1)
                     .accessibilityIdentifier("miniPlayer.artist")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .offset(x: dragOffset * 0.35)
 
-            playPauseButton
-            Button {
-                Haptics.shared.play(.skipNext)
-                player.next()
-            } label: {
-                Image(systemName: AppSymbol.next)
-                    .font(.system(size: 22, weight: .semibold))
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+            playPauseButton(size: controlSize)
+            if !isCompact {
+                Button {
+                    Haptics.shared.play(.skipNext)
+                    player.next()
+                } label: {
+                    Image(systemName: AppSymbol.next)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: controlSize, height: controlSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(player.controlsLocked)
+                .opacity(player.controlsLocked ? 0.3 : 1)
+                .accessibilityLabel(L10n.widgetNext)
+                .accessibilityIdentifier("miniPlayer.next")
             }
-            .buttonStyle(.plain)
-            .disabled(player.controlsLocked)
-            .opacity(player.controlsLocked ? 0.3 : 1)
-            .accessibilityLabel(L10n.widgetNext)
-            .accessibilityIdentifier("miniPlayer.next")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background {
-            if settings.reduceDynamicBlur {
-                shape.fill(Color(.secondarySystemBackground))
-            } else {
-                shape.fill(.regularMaterial)
-            }
+            LiquidGlassSurface(
+                shape: shape,
+                namespace: matchedNamespace,
+                identifier: "mini-player",
+                interactive: true,
+                reduceBlur: settings.reduceDynamicBlur
+            )
         }
         .overlay(alignment: .bottom) {
             MiniPlayerProgress()
                 .padding(.horizontal, 22)
                 .padding(.bottom, 1)
         }
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
         .clipShape(shape)
         .contentShape(shape)
         .onTapGesture {
@@ -122,7 +134,6 @@ struct MiniPlayer: View {
             cancelDrag(cancelled)
         }
         .offset(y: -lift)
-        .padding(.horizontal, AppTheme.gutter)
         .frame(maxWidth: AppTheme.floatingBarMaxWidth)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPlayer")
@@ -130,10 +141,11 @@ struct MiniPlayer: View {
     }
 
     @ViewBuilder
-    private var playPauseButton: some View {
+    private func playPauseButton(size: CGFloat) -> some View {
         if player.isBuffering && player.playWhenReady {
             ProgressView()
-                .frame(width: 40, height: 40)
+                .tint(.white)
+                .frame(width: size, height: size)
                 .accessibilityIdentifier("miniPlayer.loading")
         } else {
             Button {
@@ -141,8 +153,9 @@ struct MiniPlayer: View {
                 player.togglePlayPause()
             } label: {
                 Image(systemName: player.playWhenReady ? AppSymbol.pause : AppSymbol.play)
-                    .font(.system(size: 24, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .font(.system(size: isCompact ? 20 : 24, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

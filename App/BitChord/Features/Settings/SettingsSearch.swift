@@ -46,16 +46,16 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     // Audio quality
     case source, onWifi, onMobileData, dolbyAtmos, directSourceStream
     // Downloads
-    case downloadQuality, downloadWifiOnly
+    case downloadQuality, downloadWifiOnly, downloadBatchNotifications
     // Playback
-    case preferMusicOnly, loudnessNormalization, crossfade, automix, automixPerformance, skipSilence,
+    case preferMusicOnly, loudnessNormalization, bitPerfectPlayback, crossfade, automix, automixPerformance, skipSilence,
          spatialAudio, equalizer
     // Appearance
     case theme, reduceAnimation, reduceDynamicBlur, fullScreenCoverArt, legacyMeshGradient,
          animatedCoverArt, animatedCoverCellular, spotifyCanvas, syncedLyrics, lyricsBlur,
          lyricsSources, translationLanguage
     // Storage
-    case songCacheLimit, clearSongCache, clearImageCache
+    case storageBreakdown, songCacheLimit, clearSongCache, clearImageCache
     // Your data
     case replay, workOutGenres, exportData, importData
     // Miscellaneous
@@ -63,7 +63,8 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     // Language
     case appLanguage
     // Advanced
-    case smartVersionAlignment, showBestPart, showNerdStats, appIcon, sendCrashReports, keepDiagnosticLog, shareDiagnosticLog
+    case smartVersionAlignment, showBestPart, showNerdStats, appIcon, sendCrashReports, keepDiagnosticLog, shareDiagnosticLog,
+         checkForUpdates
 }
 
 /// One searchable setting: what somebody might type looking for it, and whether it is drawn as
@@ -118,6 +119,7 @@ enum SettingsCatalog {
         var playback = [
             row(.preferMusicOnly, L10n.preferMusicOnly, "video", "audio", "music video"),
             row(.loudnessNormalization, L10n.loudnessNormalization, "loudness", "volume", "normalize", "replaygain", "lufs"),
+            row(.bitPerfectPlayback, L10n.tr("bit_perfect_playback"), "bit perfect", "bitperfect", "dsp bypass", "usb dac", "exclusive output"),
         ]
         if !v.automix {
             playback.append(row(.crossfade, L10n.crossfade, "fade", "gapless"))
@@ -172,10 +174,13 @@ enum SettingsCatalog {
             SettingsGroupSpec(id: "downloads", header: L10n.downloads, rows: [
                 row(.downloadQuality, L10n.downloadQuality, "offline", "lossless"),
                 row(.downloadWifiOnly, L10n.downloadWifiOnly, "wi-fi", "cellular", sub: true),
+                row(.downloadBatchNotifications, L10n.tr("download_batch_notifications"),
+                    L10n.tr("download_batch_notifications_subtitle"), "notification", "background"),
             ]),
             SettingsGroupSpec(id: "playback", header: L10n.playback, rows: playback),
             SettingsGroupSpec(id: "appearance", header: L10n.appearance, rows: appearance),
             SettingsGroupSpec(id: "storage", header: L10n.storage, rows: [
+                row(.storageBreakdown, L10n.tr("storage_breakdown"), L10n.tr("storage_breakdown_subtitle"), "downloads", "albums", "used space"),
                 row(.songCacheLimit, L10n.songCacheLimit, "cache", "space", "unlimited"),
                 row(.clearSongCache, L10n.clearSongCache, "cache", "free space"),
                 row(.clearImageCache, L10n.clearImageCache, "cache", "artwork", "free space"),
@@ -203,7 +208,8 @@ enum SettingsCatalog {
             ] + (v.crashReports ? [row(.sendCrashReports, L10n.sendCrashReports, "crash", "bug report", "support", "privacy")] : [])
               + [row(.keepDiagnosticLog, L10n.keepDiagnosticLog, "debug", "logs", "bug report", "support")]
               + (v.diagnosticLog ? [row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
-              + (v.alternateIcons ? [row(.appIcon, L10n.appIcon, "icon", "launcher", "logo")] : [])),
+              + (v.alternateIcons ? [row(.appIcon, L10n.appIcon, "icon", "launcher", "logo")] : [])
+              + [row(.checkForUpdates, L10n.tr("check_for_updates"), "update", "updates", "new version", "release")]),
         ]
     }
 }

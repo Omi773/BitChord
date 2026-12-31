@@ -10,8 +10,8 @@ import SwiftUI
 //
 // Android shows none of them while Settings or Account & integrations is open, nor on the pages
 // opened from those (they stay "open" underneath); here, that is any page whose tab has Settings or
-// the account page on its stack. Sort buttons on album/playlist pages and "Show all" grids sit here
-// too, left of the photo as on Android: from a page's own toolbar they landed right of it and pushed
+// the account page on its stack. Sort buttons on Library, album/playlist pages and full lists sit
+// here too, left of the photo as on Android: from a page's own toolbar they landed right of it and pushed
 // it along.
 
 /// Where a page sits, which decides the trailing top-bar items.
@@ -43,8 +43,8 @@ struct TopBarPlacement: Equatable {
         case library
     }
 
-    /// The page's sort: an album or playlist's track list (the device's folders carry their own
-    /// control), or a Library "Show all" grid.
+    /// The page's sort: Library shelves and "Show all" lists, or an album or playlist's track list
+    /// (the device folders carry their own control).
     var sortButton: SortButton? {
         guard showsItems else { return nil }
         switch route {
@@ -52,6 +52,8 @@ struct TopBarPlacement: Equatable {
             let hasOwnControl = LocalBrowseID.isLocal(browseId) && !browseId.hasPrefix(LocalBrowseID.playlistPrefix)
             return hasOwnControl ? nil : .songs(browseId: browseId)
         case .libraryShowAll:
+            return .library
+        case nil where tab == .library:
             return .library
         default:
             return nil

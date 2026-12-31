@@ -130,11 +130,11 @@ Core features come first. Each item has: what the user can do, the source files,
   - Tests: BitChordTests/SearchTests.testSwipingASearchHitQueuesItNextOrLastPerTheSetting
   - Note: The test calls `PlayerController.queueFromSwipe` directly rather than performing the row gesture.
 - [x] **Sort options**
-  - Library grids can be sorted by title. Album and playlist pages can be sorted by title or by date added.
+  - Library shelves and on-device tracks can be sorted by title or date added; pinned playlists stay ahead of unpinned items. Album and playlist pages can also be sorted by title or date added.
   - Files: `data/settings/AppSettings.kt` (`LibrarySort`, `SongSort`), `MainActivity.kt`
-  - Done: sorting a playlist by Title A–Z reorders it.
-  - Tests: BitChordTests/SortOptionsTests.testSortingAPlaylistByTitleAToZReordersIt, BitChordTests/SortOptionsTests.testDateAddedUsesTheRunningOrderUnlessRowsAreDated, BitChordTests/SortOptionsTests.testALibraryGridSortsByTitleAndAnExplicitSortOutranksPins, BitChordTests/SortOptionsTests.testTheSortIsRememberedPerPageAndTheDateRowFlips
-  - Note: Description corrected: on Android `LibrarySort` is only DEFAULT, TITLE_ASC and TITLE_DESC (`data/settings/AppSettings.kt:161`); date added exists only in `SongSort`, for album and playlist pages. iOS matches.
+  - Done: sorting a playlist by Title A–Z reorders it, and the Library applies its selected order within sections.
+  - Tests: BitChordTests/SortOptionsTests.testSortingAPlaylistByTitleAToZReordersIt, BitChordTests/SortOptionsTests.testDateAddedUsesTheRunningOrderUnlessRowsAreDated, BitChordTests/LibraryShelfLogicTests.testLibrarySortOrdersShelfRowsAndOnDeviceSongs, BitChordTests/LibraryShelfLogicTests.testOnDeviceDateAddedSortsDownloadedAndKeptPlaylists, BitChordTests/ProfileSwitchingTests.testTheSortButtonIsAvailableOnLibraryAndItsLists
+  - Note: Library shelf cards have no per-item timestamp, so Date Added preserves the order returned by the service; on-device tracks use their saved date.
 
 ### 2.3 Now Playing
 
@@ -302,7 +302,7 @@ Core features come first. Each item has: what the user can do, the source files,
   - Tests (what exists): BitChordTests/AudioOutputPickerTests.testTheSheetCarriesTheSystemRoutePickerAndTheVolume, PlaybackPolicyTests/AudioRoutingTests.testOneRowPerDeviceWithTheMediaProfilePreferred
   - Gap: device-only: switching to AirPods through the system route picker needs hardware. The sheet with the `AVRoutePickerView` and the volume control, and the output listing, are tested (tests above).
 - [x] **Audio pipeline dialog**
-  - Shows the chain from source to output, and whether the audio is changed along the way.
+  - Shows the chain from source to output, and whether the audio is changed along the way. The Bit-exact row never claims end-to-end exactness: iOS uses a shared Core Audio mixer.
   - Files: `ui/components/AudioPipelineDialog.kt`, `playback/AudioOutputStatus.kt`
   - Done: the Resampler stage compares the source with the rate the app hands iOS, so a 44.1 kHz
     track on a 48 kHz route reads "Passthrough"; the route's own rate and its conversion sit on
@@ -460,7 +460,7 @@ Core features come first. Each item has: what the user can do, the source files,
 ## 3. Out of scope
 
 - **In-app APK updates** (`data/AppUpdateChecker.kt`, `UpdateAvailableDialog.kt`): iOS can't install an app's own update, so there is no download or install step. The notice itself is ported: a sheet once per launch and an arrow on Home that reopens it, and Download Now opens the BitChord download page. Tests: BitChordTests/AppUpdateNoticeTests, BitChordTests/UpdateSheetTests, BitChordTests/ProfileSwitchingTests.testTheUpdateArrowIsOnlyOnHomesOwnPage, BitChordCoreTests/AppUpdateTests, BitChordCoreTests/ReleaseNotesTests
-- **USB DAC direct / bit-perfect** (`playback/audio/usb/*`): it's a stub on Android too, and iOS already treats DACs as normal outputs.
+- **Exclusive USB DAC-direct output** (`playback/audio/usb/*`): unavailable on iOS, which routes apps through the shared Core Audio mixer. BitChord offers an opt-in best-effort app-DSP bypass and preferred track-rate request, but cannot guarantee end-to-end bit-perfect output.
 - **Bluetooth codec readout** (`playback/audio/bluetooth/*`): iOS doesn't expose the codec, sample rate or bit depth.
 - **16-bit vs float output precision and "Prefer USB DAC"** (`AudioOutputPolicy.kt`, `OutputNegotiator.kt`): these are Android output rules. iOS doesn't expose this choice.
 - **AAudio evaluation** (`playback/audio/AAudioEvaluation.kt`): design note only, not wired up.

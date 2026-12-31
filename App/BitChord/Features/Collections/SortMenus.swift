@@ -1,8 +1,8 @@
 import BitChordCore
 import SwiftUI
 
-// The two sort controls of MainActivity.kt's top bar: the track-list sort on an album or playlist
-// page (FrostedSortMenu) and the Library "Show all" grid's sort (a DropdownMenu).
+// The sort controls of MainActivity.kt's top bar: the track-list sort on an album or playlist page
+// (FrostedSortMenu) and the Library shelves and full lists.
 
 extension SongSort {
     var label: String {
@@ -33,6 +33,7 @@ extension LibrarySort {
         case .default: return L10n.sortDefault
         case .titleAsc: return L10n.sortTitleAscending
         case .titleDesc: return L10n.sortTitleDescending
+        case .dateAdded: return L10n.sortDateAdded
         }
     }
 }
@@ -122,8 +123,8 @@ struct SongSortPanel: View {
     }
 }
 
-/// The Library grid's sort (MainActivity's DropdownMenu over `LibrarySort`): a native menu with a
-/// tick on the current order.
+/// The Library's sort: a native menu with a tick on the current order, available on its shelves and
+/// full lists.
 struct LibrarySortButton: View {
     @Environment(AppSettings.self) private var settings
 

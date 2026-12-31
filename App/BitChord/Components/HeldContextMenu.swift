@@ -284,18 +284,35 @@ enum HeldMenu: Equatable {
 extension View {
     /// Holding the card opens the menu ``HeldMenu/of(_:)`` picks for it, or nothing.
     @ViewBuilder
-    func shelfCardContextMenu(_ card: ShelfItem) -> some View {
+    func shelfCardContextMenu(
+        _ card: ShelfItem,
+        downloadMissingTracks: (() -> Void)? = nil,
+        downloadMissingTracksDisabled: Bool = false
+    ) -> some View {
         switch HeldMenu.of(card) {
         case .song(let song): songContextMenu(song)
-        case .browse(let item): browseContextMenu(item)
+        case .browse(let item):
+            browseContextMenu(
+                item,
+                downloadMissingTracks: downloadMissingTracks,
+                downloadMissingTracksDisabled: downloadMissingTracksDisabled
+            )
         case nil: self
         }
     }
 
     /// Holding the view opens `item`'s actions as a system context menu, with the release as a
     /// small card above it.
-    func browseContextMenu(_ item: BrowseItem) -> some View {
-        modifier(BrowseContextMenuModifier(item: item))
+    func browseContextMenu(
+        _ item: BrowseItem,
+        downloadMissingTracks: (() -> Void)? = nil,
+        downloadMissingTracksDisabled: Bool = false
+    ) -> some View {
+        modifier(BrowseContextMenuModifier(
+            item: item,
+            downloadMissingTracks: downloadMissingTracks,
+            downloadMissingTracksDisabled: downloadMissingTracksDisabled
+        ))
     }
 
     /// Holding the view opens `song`'s actions as a system context menu, with the song as a small
@@ -427,6 +444,8 @@ private struct SongContextMenuModifier: ViewModifier {
 
 private struct BrowseContextMenuModifier: ViewModifier {
     let item: BrowseItem
+    let downloadMissingTracks: (() -> Void)?
+    let downloadMissingTracksDisabled: Bool
 
     @Environment(AppModel.self) private var model
     @Environment(PlayerController.self) private var player
@@ -439,6 +458,13 @@ private struct BrowseContextMenuModifier: ViewModifier {
             .contextMenu {
                 ForEach(BrowseMenuModel.rows(BrowseMenuModel.input(of: item, model: model)), id: \.self) { row in
                     button(for: row)
+                }
+                if item.type == .album, let downloadMissingTracks {
+                    Button(action: downloadMissingTracks) {
+                        Label("Download Missing Tracks", systemImage: AppSymbol.download)
+                    }
+                    .disabled(downloadMissingTracksDisabled)
+                    .accessibilityIdentifier("library.album.downloadMissingTracks")
                 }
             } preview: {
                 // Drawn each time the menu opens: who owns the playlist is asked here, as the sheet

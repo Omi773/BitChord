@@ -321,6 +321,22 @@ public final class DownloadManager {
         enqueue(item.song, from: item.from)
     }
 
+    /// Change only the jobs waiting for a worker; running transfers are left where they are.
+    public func reorderPending(_ orderedVideoIDs: [String]) {
+        guard pending.count > 1 else { return }
+        let currentIDs = pending.map { $0.song.videoId }
+        let current = Set(currentIDs)
+        var seen = Set<String>()
+        var reorderedIDs = orderedVideoIDs.filter { current.contains($0) && seen.insert($0).inserted }
+        reorderedIDs.append(contentsOf: currentIDs.filter { seen.insert($0).inserted })
+        guard reorderedIDs != currentIDs else { return }
+
+        let jobsByID = Dictionary(uniqueKeysWithValues: pending.map { ($0.song.videoId, $0) })
+        pending = reorderedIDs.compactMap { jobsByID[$0] }
+        session.reorderQueued(reorderedIDs)
+        persistQueue()
+    }
+
     /// Clear a failure off its row; a failure is worth showing once.
     public func dismissFailure(_ videoId: String) {
         if case .failed = active[videoId] { active.removeValue(forKey: videoId) }
@@ -334,6 +350,29 @@ public final class DownloadManager {
             return
         }
         transport.handleBackgroundEvents(completion: completion)
+    }
+
+    /// Bytes reclaimable by removing partial files and staged results with no queued or running job.
+    public func estimatedAbandonedTransferBytes() -> Int64 {
+        let keep = transferCleanupKeepSet()
+        return library.estimatedAbandonedPartialTransferBytes(keepingFileNames: keep.partFileNames)
+            + transport.estimatedDiscardableResultBytes(keepingPrefixes: keep.stagingPrefixes)
+    }
+
+    /// Remove abandoned transfer files. The keep set is rebuilt at the point of confirmation.
+    public func cleanAbandonedTransfers() {
+        let keep = transferCleanupKeepSet()
+        library.removeAbandonedPartialTransferFiles(keepingFileNames: keep.partFileNames)
+        transport.discardResults(keepingPrefixes: keep.stagingPrefixes)
+    }
+
+    private func transferCleanupKeepSet() -> (partFileNames: Set<String>, stagingPrefixes: Set<String>) {
+        let jobs = running.values.map(\.job) + pending
+        let partFileNames = Set(jobs.compactMap { job in
+            job.progress.map { DownloadStore.partName(for: $0.fileName, token: job.token) }
+        })
+        let stagingPrefixes = Set(jobs.map { $0.key + "@" })
+        return (partFileNames, stagingPrefixes)
     }
 
     /// Returns once nothing is queued or running.
@@ -722,9 +761,9 @@ public final class DownloadManager {
         transport.discardResults(keepingPrefixes: Set(jobs.map { $0.key + "@" }))
         removeStrayPartFiles(keeping: jobs)
         guard !jobs.isEmpty else { return }
-        // Resumable ones first: they have bytes on disk already.
-        let ordered = jobs.filter { $0.progress != nil } + jobs.filter { $0.progress == nil }
-        for job in ordered where !isQueuedOrRunning(job.song.videoId) {
+        // Preserve the stored worker order: active jobs are written first, then the pending array.
+        // Sorting by checkpoint state here would undo a user's reorder of checkpointed pending jobs.
+        for job in jobs where !isQueuedOrRunning(job.song.videoId) {
             pending.append(job)
             active[job.song.videoId] = .queued
             session.queued(job.song, from: job.from)

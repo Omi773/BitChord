@@ -4,14 +4,12 @@ import InnerTube
 
 // The pure pieces of DetailScreen.kt and LibraryScreen.kt: sorting and filtering a release's track
 // list, splitting a browse subtitle into the header's two lines, the page's play time, and the
-// Library shelves' pin-first / sort / five-card rules. Kept apart from the views so each rule is
-// tested on its own (CollectionsLogicTests).
+// Library shelves' pin-first / sort rules. Kept apart from the views so each rule is tested on its
+// own (CollectionsLogicTests).
 
-/// How many cards a Library shelf's row shows before "Show all" (LibraryScreen.kt's
-/// `LIBRARY_ROW_MAX_ITEMS`), and an artist page's release rows (DetailScreen.kt's
+/// How many cards an artist page's release rows show before "Show all" (DetailScreen.kt's
 /// `ARTIST_ROW_MAX_ITEMS`).
 enum CollectionsLimits {
-    static let libraryRowMaxItems = 5
     static let artistRowMaxItems = 5
     /// An artist's full song list would bury the release shelves, so it stops at twenty…
     static let maxArtistSongs = 20
@@ -33,6 +31,30 @@ enum CollectionsLimits {
 }
 
 extension Array where Element == Song {
+    /// The on-device tracks in the Library's chosen order; newest saved files lead.
+    func sortedForLibrary(_ sort: LibrarySort) -> [Song] {
+        switch sort {
+        case .default:
+            return self
+        case .titleAsc:
+            return enumerated().sorted { lhs, rhs in
+                let order = lhs.element.title.caseInsensitiveCompare(rhs.element.title)
+                return order == .orderedSame ? lhs.offset < rhs.offset : order == .orderedAscending
+            }.map(\.element)
+        case .titleDesc:
+            return enumerated().sorted { lhs, rhs in
+                let order = lhs.element.title.caseInsensitiveCompare(rhs.element.title)
+                return order == .orderedSame ? lhs.offset < rhs.offset : order == .orderedDescending
+            }.map(\.element)
+        case .dateAdded:
+            return enumerated().sorted { lhs, rhs in
+                let l = lhs.element.localDateAddedSeconds ?? .min
+                let r = rhs.element.localDateAddedSeconds ?? .min
+                return l == r ? lhs.offset < rhs.offset : l > r
+            }.map(\.element)
+        }
+    }
+
     /// The track list in `sort`'s order (DetailScreen.kt's `sortedForDetail`).
     ///
     /// A catalogue row carries no added date, so its place in the running order stands in for one:
@@ -113,6 +135,8 @@ struct DetailTrackList {
         var suggested: [Song]
         var sort: SongSort
         var query: String
+        var downloadedOnly = false
+        var downloadedIDs: Set<String> = []
     }
 
     /// Every track, in the sort's order.
@@ -130,7 +154,8 @@ struct DetailTrackList {
         sorted = input.songs.sortedForDetail(input.sort)
         numbers = Dictionary(input.songs.enumerated().map { ($0.element.videoId, $0.offset + 1) },
                              uniquingKeysWith: { first, _ in first })
-        rows = sorted.matching(input.query).map(\.element)
+        let matching = sorted.matching(input.query).map(\.element)
+        rows = input.downloadedOnly ? matching.filter { input.downloadedIDs.contains($0.videoId) } : matching
         suggested = input.suggested.matching(input.query).map(\.element)
         playtime = sorted.playtime
     }
@@ -255,12 +280,12 @@ extension HomeShelf {
         return copy
     }
 
-    /// A card's title is all a Library shelf carries, so everything but `.default` sorts on it
-    /// (LibraryScreen.kt's `sortedForLibrary`).
+    /// Service shelves carry no per-item timestamp, so Date Added preserves their source order;
+    /// on-device rows with dates are ordered when their shelf is assembled.
     func sortedForLibrary(_ sort: LibrarySort) -> HomeShelf {
         var copy = self
         switch sort {
-        case .default:
+        case .default, .dateAdded:
             return self
         case .titleAsc:
             copy.items = items.enumerated().sorted { lhs, rhs in
@@ -276,12 +301,46 @@ extension HomeShelf {
         return copy
     }
 
-    /// What a shelf's row shows: at most five slots, a leading card counting against the cap
-    /// (LibraryScreen.kt's `LibraryGridShelf`).
-    func libraryRow(hasLeadingCard: Bool) -> (items: [ShelfItem], showsShowAll: Bool) {
-        let leading = hasLeadingCard ? 1 : 0
-        let visible = Array(items.prefix(Swift.max(CollectionsLimits.libraryRowMaxItems - leading, 0)))
-        return (visible, items.count + leading > CollectionsLimits.libraryRowMaxItems)
+}
+
+/// The Library's live query. It matches the row title and its credit/subtitle, but never changes
+/// the shelf itself, so filtered results retain their section heading and original order.
+struct LibrarySearch {
+    let query: String
+
+    init(_ query: String) {
+        self.query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isActive: Bool { !query.isEmpty }
+
+    func matches(_ item: ShelfItem) -> Bool {
+        guard isActive else { return true }
+        return [item.title, item.subtitle].contains {
+            $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
+    func matches(_ song: Song) -> Bool {
+        guard isActive else { return true }
+        return [song.title, song.artist].contains {
+            $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
+    func filter(_ shelf: HomeShelf) -> HomeShelf {
+        guard isActive else { return shelf }
+        var filtered = shelf
+        filtered.items = shelf.items.filter(matches)
+        return filtered
+    }
+
+    func filter(_ songs: [Song]) -> [Song] {
+        songs.filter(matches)
+    }
+
+    func matchingCount(in shelves: [HomeShelf]) -> Int {
+        shelves.reduce(0) { $0 + filter($1).items.count }
     }
 }
 

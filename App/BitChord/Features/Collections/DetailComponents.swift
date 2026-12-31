@@ -396,6 +396,9 @@ struct CollectionsSongRow: View {
     var swipeToQueue = true
     /// Whether the Spotify page this row is on is being matched: a pending row spins only then.
     var matching = true
+    var selectionMode = false
+    var isSelected = false
+    var onSelect: (() -> Void)?
     let onTap: () -> Void
     let onMore: () -> Void
 
@@ -406,7 +409,16 @@ struct CollectionsSongRow: View {
         let isPlaying = isCurrent && player.isPlaying
         let actionable = !song.isUnresolvedSpotify
         let spinning = song.isSpotifyPending && matching
+        let rowTap = selectionMode ? (onSelect ?? onTap) : onTap
         HStack(spacing: 0) {
+            if selectionMode {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(isSelected ? activeTint : subtitleColor.opacity(0.85))
+                    .frame(width: 24)
+                    .padding(.trailing, 8)
+                    .accessibilityHidden(true)
+            }
             leading(isCurrent: isCurrent, isPlaying: isPlaying)
             VStack(alignment: .leading, spacing: 2) {
                 ExplicitSongTitle(song: song, font: CollectionsType.title, color: isCurrent ? activeTint : titleColor)
@@ -435,7 +447,7 @@ struct CollectionsSongRow: View {
                     .foregroundStyle(subtitleColor)
                     .padding(.leading, 8)
             }
-            if actionable {
+            if actionable && !selectionMode {
                 Button {
                     Haptics.shared.play(.tap)
                     onMore()
@@ -457,23 +469,25 @@ struct CollectionsSongRow: View {
         // the glass at the artwork's foot, and a band's straight top edge cut across it.
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isCurrent ? activeTint.opacity(0.14) : .clear)
+                .fill(isCurrent ? activeTint.opacity(0.14) : (selectionMode && isSelected ? activeTint.opacity(0.10) : .clear))
                 .padding(.horizontal, 8)
         }
         .contentShape(Rectangle())
-        .onTapGesture { if actionable { onTap() } }
+        .onTapGesture { if actionable { rowTap() } }
         .onLongPressGesture(minimumDuration: 0.4) {
-            guard actionable else { return }
+            guard actionable && !selectionMode else { return }
             Haptics.shared.play(.tap)
             onMore()
         }
-        .modifier(SwipeToQueue(enabled: swipeToQueue && actionable, playNext: player.settings.swipeToPlayNext) {
+        .modifier(SwipeToQueue(enabled: swipeToQueue && actionable && !selectionMode, playNext: player.settings.swipeToPlayNext) {
             player.queueFromSwipe(song)
         })
         .animation(.easeInOut(duration: 0.2), value: isCurrent)
-        .modifier(SongRowAccessibility(song: song, isCurrent: isCurrent, actionable: actionable, onTap: onTap, onMore: onMore))
+        .animation(.easeInOut(duration: 0.2), value: isSelected)
+        .modifier(SongRowAccessibility(song: song, isCurrent: isCurrent, actionable: actionable, onTap: rowTap,
+                                       onMore: onMore, selected: isSelected, selectionMode: selectionMode))
         .accessibilityActions {
-            if actionable {
+            if actionable && !selectionMode {
                 Button(player.settings.swipeToPlayNext ? L10n.playNext : L10n.addToQueue) { player.queueFromSwipe(song) }
             }
         }
@@ -562,16 +576,19 @@ struct SongRowAccessibility: ViewModifier {
     var actionable = true
     let onTap: () -> Void
     let onMore: () -> Void
+    var selected = false
+    var selectionMode = false
 
     func body(content: Content) -> some View {
         content
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(DetailText.songRowLabel(song))
-            .accessibilityValue(isCurrent ? L10n.nowPlaying : "")
+            .accessibilityValue(selectionMode ? (selected ? L10n.selected : "") : (isCurrent ? L10n.nowPlaying : ""))
             .accessibilityAddTraits(actionable ? .isButton : [])
+            .accessibilityAddTraits(selectionMode && selected ? .isSelected : [])
             .accessibilityIdentifier("songRow")
             .accessibilityActions {
-                if actionable {
+                if actionable && !selectionMode {
                     Button(L10n.more, action: onMore)
                 }
             }

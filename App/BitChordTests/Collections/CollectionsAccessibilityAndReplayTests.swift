@@ -27,25 +27,44 @@ final class SongRowAccessibilityTests: XCTestCase {
 final class LibraryReplayEntryTests: XCTestCase {
     /// PORTING.md "Library": before there is listening to show, the Library leads with the Replay
     /// banner; once there is, with the Replay page's own wallet cards.
-    func testTheLibraryLeadsWithTheBannerAndThenTheCards() async {
+    func testTheLibraryLeadsWithTheBannerAndThenTheCards() async throws {
         let empty = FakeCollectionsService()
         let (emptyModel, emptyStore, _) = makeCollectionsTestModel(self, service: empty)
         let bannerHost = await host(LibraryScreen(), model: emptyModel)
         XCTAssertTrue(emptyStore.replayCards.isEmpty)
         XCTAssertGreaterThan(bannerHost.view.bounds.height, 0)
 
+        await enableAccessibilityTree()
         let listened = FakeCollectionsService()
         listened.cards = [
             ReplayHeroCard(label: "Minutes listened", value: "5,231", detail: "Mostly Daft Punk", page: .minutes),
             ReplayHeroCard(label: "Top artist", value: "Daft Punk", page: .artists),
         ]
         let (model, store, _) = makeCollectionsTestModel(self, service: listened)
-        let cardsHost = await host(LibraryScreen(), model: model, colorScheme: .light)
+        let cardsHost = await host(LibraryScreen(), model: model, colorScheme: .light, inScene: true, settle: 0.8)
         XCTAssertEqual(store.replayCards.map(\.page), [.minutes, .artists])
-        XCTAssertGreaterThan(cardsHost.view.bounds.height, 0)
-        // Which of the two is drawn, and that the rows inside `screen.*` keep their own identifiers,
-        // is checked on the running app (SearchAndPlayE2ETests and the screenshots): SwiftUI builds
-        // its accessibility tree only for a live accessibility client.
+        func replayCard(in element: Any) -> NSObject? {
+            if let object = element as? NSObject {
+                if !(object is UIView),
+                   (object as? UIAccessibilityIdentification)?.accessibilityIdentifier == "replayCard",
+                   object.accessibilityLabel == "Minutes listened, 5,231" {
+                    return object
+                }
+                for child in object.accessibilityElements ?? [] {
+                    if let found = replayCard(in: child) { return found }
+                }
+            }
+            if let view = element as? UIView {
+                for child in view.subviews {
+                    if let found = replayCard(in: child) { return found }
+                }
+            }
+            return nil
+        }
+        let rootView: UIView = cardsHost.view
+        let card = try XCTUnwrap(replayCard(in: rootView), "Replay's wallet cards remain individual actions: \(rootView.renderedLabels)")
+        XCTAssertTrue(card.accessibilityActivate(), "the Replay card took no tap")
+        XCTAssertEqual(model.router.path(for: model.router.selectedTab).last, .replay)
     }
 
     /// LibraryScreen.kt's banner mesh runs `continuous`: a linear orbit, one full turn every

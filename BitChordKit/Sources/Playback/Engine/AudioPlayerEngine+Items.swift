@@ -130,11 +130,17 @@ extension AudioPlayerEngine {
         switch entry.content {
         case .dolbyAtmos:
             return .spatialPassthrough
-        case .lossless:
-            let alters = deck.binding.processor?.altersSignal(for: entry.item, loudnessDb: entry.loudnessDb) ?? false
-            return alters ? .processed : .bitTransparent
-        case .lossy:
-            return .processed
+        default:
+            if bitPerfectPlaybackEnabled { return .dspBypassed }
+            switch entry.content {
+            case .lossless:
+                let alters = deck.binding.processor?.altersSignal(for: entry.item, loudnessDb: entry.loudnessDb) ?? false
+                return alters ? .processed : .bitTransparent
+            case .lossy:
+                return .processed
+            case .dolbyAtmos:
+                return .spatialPassthrough
+            }
         }
     }
 
@@ -308,7 +314,7 @@ extension AudioPlayerEngine {
         case .bitTransparent:
             // The chain is available but would not change this item, so it plays with no tap.
             status.publishDsp(decoderOutputFormat: nil, dspFormat: "Bypassed")
-        case .spatialPassthrough, .unprocessed:
+        case .dspBypassed, .spatialPassthrough, .unprocessed:
             // No tap is possible here, so the DSP chain cannot run on this item at all.
             status.publishDsp(decoderOutputFormat: nil, dspFormat: "Bypassed", dspAvailable: false)
         }

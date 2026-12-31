@@ -84,6 +84,8 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
     public var downloadFormat: String?
     /// Filesystem path backing ``localUri`` when known.
     public var localPath: String?
+    /// Current on-disk byte count for a local audio file; refreshed from disk, never persisted.
+    public var localFileSizeBytes: Int64?
     /// Timestamps used only to sort downloaded and imported libraries (seconds since 1970).
     public var localDateAddedSeconds: Int64?
     public var localDateModifiedSeconds: Int64?
@@ -121,6 +123,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         localUri: String? = nil,
         downloadFormat: String? = nil,
         localPath: String? = nil,
+        localFileSizeBytes: Int64? = nil,
         localDateAddedSeconds: Int64? = nil,
         localDateModifiedSeconds: Int64? = nil,
         sourceQuality: SourceQuality? = nil,
@@ -146,6 +149,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         self.localUri = localUri
         self.downloadFormat = downloadFormat
         self.localPath = localPath
+        self.localFileSizeBytes = localFileSizeBytes
         self.localDateAddedSeconds = localDateAddedSeconds
         self.localDateModifiedSeconds = localDateModifiedSeconds
         self.sourceQuality = sourceQuality
@@ -233,6 +237,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         localUri = try c.decodeIfPresent(String.self, forKey: .localUri)
         downloadFormat = try c.decodeIfPresent(String.self, forKey: .downloadFormat)
         localPath = try c.decodeIfPresent(String.self, forKey: .localPath)
+        localFileSizeBytes = nil
         localDateAddedSeconds = try c.decodeIfPresent(Int64.self, forKey: .localDateAddedSeconds)
         localDateModifiedSeconds = try c.decodeIfPresent(Int64.self, forKey: .localDateModifiedSeconds)
         sourceQuality = (try? c.decodeIfPresent(SourceQuality.self, forKey: .sourceQuality)) ?? nil

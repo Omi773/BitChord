@@ -27,6 +27,7 @@ struct HomeScreen: View {
         let state = feed.state
         GeometryReader { proxy in
             ScrollView {
+                TabBarScrollOffsetReader()
                 VStack(alignment: .leading, spacing: 0) {
                     if !model.accounts.isSignedIn {
                         SignInBanner { model.router.present(.googleSignIn) }
@@ -66,6 +67,7 @@ struct HomeScreen: View {
             .refreshable {
                 await feed.refresh(model.repository, listener: model.accounts.listenerKey, signedIn: model.accounts.isSignedIn)
             }
+            .minimizesTabBarOnScroll()
         }
         .navigationTitle(L10n.listenNow)
         .navigationBarTitleDisplayMode(.large)

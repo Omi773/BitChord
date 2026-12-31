@@ -302,6 +302,68 @@ final class DownloadTransferTests: XCTestCase {
         XCTAssertEqual(harness.manager.session.state.items.count, 1)
     }
 
+    /// Storage cleanup reclaims abandoned partial and staged files while protecting jobs started after the estimate.
+    func testCleanupEstimatesAndRemovesAbandonedTransfersButKeepsActiveFiles() async throws {
+        let body = pattern(3_000)
+        let harness = DownloadHarness(root: try makeTemporaryDirectory(), chunkBytes: 1_000, workers: 2)
+        harness.serveYouTube(body)
+        let gate = Gate()
+        harness.stub.register(host: youTubeHost) { request in
+            gate.wait()
+            return try rangeResponder(body)(request)
+        }
+        harness.manager.enqueue(song("cleanup-active", title: "Active"))
+        await waitUntil("the active part file") { !harness.partFiles.isEmpty }
+        defer { gate.open() }
+
+        let jobs = try JSONDecoder().decode([DownloadJob].self, from: Data(contentsOf: harness.root.appending(path: "queue.json")))
+        let activeJob = try XCTUnwrap(jobs.first)
+        let activePart = try XCTUnwrap(harness.partFiles.first)
+        let abandonedPart = ".abandoned.part"
+        try Data(repeating: 1, count: 173).write(to: harness.library.store.tracksDirectory.appending(path: abandonedPart))
+
+        let staging = harness.library.store.stagingDirectory
+        func stagedFiles(_ stem: String, key: String, bodyBytes: Int) throws -> (meta: URL, body: URL) {
+            let meta = staging.appending(path: stem + ".json")
+            let body = staging.appending(path: stem + ".body")
+            let metadata = try JSONSerialization.data(withJSONObject: ["key": key, "statusCode": 200, "headers": [:] as [String: String]])
+            try metadata.write(to: meta)
+            try Data(repeating: 2, count: bodyBytes).write(to: body)
+            return (meta, body)
+        }
+        let activeStaged = try stagedFiles("active-result", key: activeJob.key + "@0", bodyBytes: 97)
+        let abandonedStaged = try stagedFiles("abandoned-result", key: "removed-job@0", bodyBytes: 311)
+        let orphanBody = staging.appending(path: "orphan.body")
+        try Data(repeating: 3, count: 29).write(to: orphanBody)
+        let expected = Int64(173)
+            + DownloadStore.fileSize(abandonedStaged.meta) + DownloadStore.fileSize(abandonedStaged.body)
+            + DownloadStore.fileSize(orphanBody)
+
+        XCTAssertEqual(harness.manager.estimatedAbandonedTransferBytes(), expected)
+        harness.manager.enqueue(song("cleanup-started-later", title: "Started later"))
+        await waitUntil("the later job's part file") { harness.partFiles.count == 2 }
+        let updatedJobs = try JSONDecoder().decode([DownloadJob].self, from: Data(contentsOf: harness.root.appending(path: "queue.json")))
+        let laterJob = try XCTUnwrap(updatedJobs.first { $0.song.videoId == "cleanup-started-later" })
+        let laterPart = try XCTUnwrap(harness.partFiles.first { $0 != activePart })
+        let laterStaged = try stagedFiles("later-result", key: laterJob.key + "@0", bodyBytes: 41)
+
+        harness.manager.cleanAbandonedTransfers()
+
+        let tracks = harness.library.store.tracksDirectory
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tracks.appending(path: activePart).path(percentEncoded: false)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tracks.appending(path: laterPart).path(percentEncoded: false)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tracks.appending(path: abandonedPart).path(percentEncoded: false)))
+        for file in [activeStaged.meta, activeStaged.body, laterStaged.meta, laterStaged.body] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: abandonedStaged.meta.path(percentEncoded: false)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: abandonedStaged.body.path(percentEncoded: false)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanBody.path(percentEncoded: false)))
+
+        gate.open()
+        await harness.manager.waitUntilIdle()
+    }
+
     /// Four tracks at a time, as on Android; the rest wait their turn.
     func testNoMoreThanTheConfiguredNumberOfTracksRunAtOnce() async throws {
         let body = pattern(1_000)
@@ -528,6 +590,35 @@ final class DownloadRelaunchTests: XCTestCase {
         await harness.manager.waitUntilIdle()
 
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(harness.library.savedFileURL(for: "lost"))), body)
+    }
+
+    /// Reordering changes only the queued jobs; their order survives while the current transfer resumes.
+    func testReorderedPendingQueueIsPersistedAndRestored() async throws {
+        let body = pattern(1_000)
+        let harness = DownloadHarness(root: try makeTemporaryDirectory(), workers: 1)
+        harness.serveYouTube(body)
+        let gate = Gate()
+        harness.stub.register(host: youTubeHost) { request in
+            gate.wait()
+            return try rangeResponder(body)(request)
+        }
+        for id in ["q1", "q2", "q3"] { harness.manager.enqueue(song(id)) }
+        await waitUntil("the first transfer") { !ranges(harness.stub).isEmpty }
+
+        let requestsBeforeReorder = ranges(harness.stub)
+        harness.manager.reorderPending(["q3", "q2"])
+        XCTAssertEqual(harness.manager.session.state.items.sorted { $0.sequence < $1.sequence }.map(\.videoId), ["q1", "q3", "q2"])
+        XCTAssertEqual(harness.manager.session.item("q1")?.progress, .running(fraction: 0))
+        XCTAssertEqual(harness.manager.session.item("q2")?.progress, .queued)
+        XCTAssertEqual(harness.manager.session.item("q3")?.progress, .queued)
+        XCTAssertEqual(ranges(harness.stub), requestsBeforeReorder, "reordering does not interrupt the active transfer")
+
+        harness.terminate()
+        gate.open()
+        harness.launch()
+        XCTAssertEqual(harness.manager.session.state.items.sorted { $0.sequence < $1.sequence }.map(\.videoId), ["q1", "q3", "q2"], "pending order survives queue restoration")
+        await harness.manager.waitUntilIdle()
+        XCTAssertEqual(harness.resolver.songs.map(\.videoId), ["q1", "q3", "q2"], "workers drain the restored queue in the reordered order")
     }
 
     /// Tracks that were still waiting their turn are queued again after a relaunch, in order.

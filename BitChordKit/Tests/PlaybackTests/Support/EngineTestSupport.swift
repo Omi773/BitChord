@@ -309,6 +309,7 @@ final class FakeAudioSession: AudioSessionControlling {
     var trackSampleRate: Double? {
         didSet { rateRequestedWhilePlaying.append(playbackStateProbe?() ?? false) }
     }
+    var bitPerfectPlaybackEnabled = false
 
     func activate() {
         activated = true

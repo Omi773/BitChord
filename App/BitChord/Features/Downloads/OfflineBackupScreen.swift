@@ -17,6 +17,7 @@ struct OfflineBackupScreen: View {
 
     var body: some View {
         ScrollView {
+            TabBarScrollOffsetReader()
             LazyVStack(spacing: 0) {
                 if let songs {
                     if songs.isEmpty {
@@ -36,6 +37,7 @@ struct OfflineBackupScreen: View {
                 }
             }
         }
+        .minimizesTabBarOnScroll()
         .collectionsListBottomInset()
         .navigationTitle(DownloadsText.offlineBackup)
         .navigationBarTitleDisplayMode(.inline)

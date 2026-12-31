@@ -38,6 +38,7 @@ struct SearchScreen: View {
             .padding(.top, 4)
             ScrollViewReader { proxy in
                 ScrollView {
+                    TabBarScrollOffsetReader()
                     Color.clear.frame(height: 0).id(Self.topAnchor)
                     content
                         .padding(.bottom, 16)
@@ -47,6 +48,7 @@ struct SearchScreen: View {
                 .scrollDismissesKeyboard(.immediately)
                 // A new query starts at the top; that reset itself leaves the keyboard alone.
                 .onChange(of: search.scrollResetTrigger) { _, _ in proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                .minimizesTabBarOnScroll()
             }
         }
         // Search has no big in-list heading to hand its title to — the field takes that space —

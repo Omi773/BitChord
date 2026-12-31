@@ -16,6 +16,7 @@ struct HistoryScreen: View {
     var body: some View {
         let store = store
         ScrollView {
+            TabBarScrollOffsetReader()
             LazyVStack(spacing: 0) {
                 switch store.history {
                 case .loading:
@@ -39,6 +40,7 @@ struct HistoryScreen: View {
                 }
             }
         }
+        .minimizesTabBarOnScroll()
         .collectionsListBottomInset()
         .navigationTitle(L10n.history)
         .navigationBarTitleDisplayMode(.inline)

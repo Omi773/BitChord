@@ -90,6 +90,26 @@ final class DetailPageLogicTests: XCTestCase {
         XCTAssertEqual(builds, 2)
     }
 
+    func testDownloadedOnlyKeepsTheSortAndOriginalAlbumTrackNumbers() {
+        let input = DetailTrackList.Input(
+            songs: CollectionsFixtures.albumSongs,
+            suggested: [],
+            sort: .titleAsc,
+            query: "",
+            downloadedOnly: true,
+            downloadedIDs: ["v1", "v4"]
+        )
+        let filtered = DetailTrackList(input)
+        XCTAssertEqual(filtered.sorted.map(\.videoId), ["v2", "v4", "v3", "v1"])
+        XCTAssertEqual(filtered.rows.map(\.videoId), ["v4", "v1"], "filter after sorting, without reordering")
+        XCTAssertEqual(filtered.numbers["v4"], 4)
+        XCTAssertEqual(filtered.numbers["v1"], 1)
+        XCTAssertTrue(DetailTrackList(DetailTrackList.Input(
+            songs: CollectionsFixtures.albumSongs, suggested: [], sort: .titleAsc, query: "",
+            downloadedOnly: true, downloadedIDs: []
+        )).rows.isEmpty)
+    }
+
     /// "Album • Daft Punk • 2001" becomes the credit and "ALBUM • 2001 • 4 TRACKS", with the
     /// page's play time appended once its rows know theirs.
     func testTheSubtitleSplitsIntoTheCreditAndTheMetadataLine() {
@@ -140,17 +160,85 @@ final class DetailPageLogicTests: XCTestCase {
 
 @MainActor
 final class LibraryShelfLogicTests: XCTestCase {
-    /// A row shows five slots at most, the New playlist tile counting against the cap, and offers
-    /// "Show all" only when something didn't fit.
-    func testAShelfRowStopsAtFiveCardsWithShowAllBeyond() {
-        let five = HomeShelf(title: "Albums", items: (1...5).map { CollectionsFixtures.card("MPREb_\($0)", "A\($0)") })
-        XCTAssertEqual(five.libraryRow(hasLeadingCard: false).items.count, 5)
-        XCTAssertFalse(five.libraryRow(hasLeadingCard: false).showsShowAll)
-        XCTAssertEqual(five.libraryRow(hasLeadingCard: true).items.count, 4)
-        XCTAssertTrue(five.libraryRow(hasLeadingCard: true).showsShowAll)
+    func testLibrarySearchMatchesTitlesAndCreatorsAndRetainsSectionContext() {
+        let albums = HomeShelf(title: "Albums", items: [
+            ShelfItem(title: "Discovery", subtitle: "Daft Punk", thumbnailUrl: nil, videoId: nil, browseId: "MPREb_discovery"),
+            ShelfItem(title: "Björk", subtitle: "Debut", thumbnailUrl: nil, videoId: nil, browseId: "MPREb_debut"),
+        ], subtitle: "Saved albums")
+
+        let byCreator = LibrarySearch("  DAFT PUNK ").filter(albums)
+        XCTAssertEqual(byCreator.title, "Albums")
+        XCTAssertEqual(byCreator.subtitle, "Saved albums")
+        XCTAssertEqual(byCreator.items.map { $0.title }, ["Discovery"])
+        XCTAssertEqual(LibrarySearch("bjork").filter(albums).items.map { $0.title }, ["Björk"], "diacritics are ignored")
+        XCTAssertEqual(LibrarySearch("  ").filter(albums).items, albums.items, "a blank query leaves the shelf unchanged")
+        XCTAssertEqual(LibrarySearch("not found").matchingCount(in: [albums]), 0, "zero matches trigger the empty state")
     }
 
-    /// Pinned playlists lead the shelf in pin order; the rest keep YouTube's order behind them.
+    func testLibrarySearchMatchesOnDeviceSongsByTitleAndArtist() {
+        let songs = [
+            Song(videoId: "one", title: "Hyperballad", artist: "Björk"),
+            Song(videoId: "two", title: "Nude", artist: "Radiohead"),
+        ]
+
+        XCTAssertEqual(LibrarySearch("  bjork ").filter(songs).map(\.videoId), ["one"])
+        XCTAssertEqual(LibrarySearch("NUDE").filter(songs).map(\.videoId), ["two"])
+        XCTAssertEqual(LibrarySearch("not found").filter(songs), [])
+        XCTAssertEqual(LibrarySearch(" ").filter(songs), songs)
+    }
+
+    func testLibrarySortOrdersShelfRowsAndOnDeviceSongs() {
+        let playlists = HomeShelf(title: "Playlists", items: [
+            CollectionsFixtures.card("VLb", "Beta"), CollectionsFixtures.card("VLa", "Alpha"),
+            CollectionsFixtures.card("VLc", "Gamma"),
+        ])
+        let byTitle = playlists.sortedForLibrary(.titleAsc)
+        XCTAssertEqual(byTitle.items.map(\.title), ["Alpha", "Beta", "Gamma"])
+        XCTAssertEqual(byTitle.pinnedFirst(["VLc", "VLa"]).items.map(\.title), ["Gamma", "Alpha", "Beta"])
+        XCTAssertEqual(playlists.sortedForLibrary(.dateAdded).items.map(\.title), ["Beta", "Alpha", "Gamma"],
+                       "sections without item timestamps retain the service's date order")
+
+        var songs = [
+            Song(videoId: "old", title: "Old", artist: "A"),
+            Song(videoId: "new", title: "New", artist: "A"),
+            Song(videoId: "middle", title: "Middle", artist: "A"),
+        ]
+        songs[0].localDateAddedSeconds = 10
+        songs[1].localDateAddedSeconds = 30
+        songs[2].localDateAddedSeconds = 20
+        XCTAssertEqual(songs.sortedForLibrary(.dateAdded).map(\.videoId), ["new", "middle", "old"])
+        XCTAssertEqual(songs.sortedForLibrary(.titleAsc).map(\.videoId), ["middle", "new", "old"])
+    }
+
+    func testSelectingVisibleLibrarySongsPreservesHiddenSelections() {
+        let hidden = CollectionsFixtures.song("hidden", "Hidden")
+        let visible = [
+            CollectionsFixtures.song("visible-a", "Visible A"),
+            CollectionsFixtures.song("visible-b", "Visible B"),
+        ]
+        let filtered = LibrarySearch("visible").filter([hidden] + visible)
+        let existing = Set([hidden.videoId, visible[0].videoId])
+
+        XCTAssertEqual(filtered.map(\.videoId), visible.map(\.videoId), "the active query supplies only visible rows")
+        XCTAssertFalse(LibrarySongSelection.allVisibleSongsSelected(filtered, selectedIDs: existing))
+        let selected = LibrarySongSelection.selectingVisibleSongs(filtered, selectedIDs: existing)
+        XCTAssertEqual(selected, Set([hidden.videoId, visible[0].videoId, visible[1].videoId]))
+        XCTAssertTrue(LibrarySongSelection.allVisibleSongsSelected(filtered, selectedIDs: selected))
+        XCTAssertFalse(LibrarySongSelection.allVisibleSongsSelected([], selectedIDs: selected))
+    }
+
+    func testSelectingVisibleLibraryAlbumsPreservesSelectionsHiddenByTheActiveFilters() {
+        let visibleIDs = ["visible-album-a", "visible-album-b"]
+        let existing = Set(["hidden-album", "visible-album-a"])
+
+        XCTAssertFalse(LibraryAlbumSelection.allVisibleAlbumsSelected(visibleIDs, selectedIDs: existing))
+        let selected = LibraryAlbumSelection.selectingVisibleAlbums(visibleIDs, selectedIDs: existing)
+        XCTAssertEqual(selected, Set(["hidden-album", "visible-album-a", "visible-album-b"]))
+        XCTAssertTrue(LibraryAlbumSelection.allVisibleAlbumsSelected(visibleIDs, selectedIDs: selected))
+        XCTAssertFalse(LibraryAlbumSelection.allVisibleAlbumsSelected([], selectedIDs: selected))
+        XCTAssertEqual(LibraryAlbumSelection.selectingVisibleAlbums([], selectedIDs: selected), selected)
+    }
+
     func testPinnedPlaylistsComeFirstInPinOrder() {
         let shelf = HomeShelf(title: "Playlists", items: [
             CollectionsFixtures.card("VLLM", "Liked Music"), CollectionsFixtures.card("VL1", "One"),
@@ -162,6 +250,20 @@ final class LibraryShelfLogicTests: XCTestCase {
 
     /// The On device shelf: the two device folders, the two shares (saying whether they are set
     /// up), each playlist downloaded whole, then each playlist kept on this device.
+    func testOnDeviceDateAddedSortsDownloadedAndKeptPlaylists() {
+        let shelf = LibraryShelves.onDevice(
+            settings: makeTestSettings(),
+            downloadedPlaylists: [
+                .init(id: "new", title: "New download", playlist: true, videoIds: ["new-song"]),
+                .init(id: "old", title: "Old download", playlist: true, videoIds: ["old-song"]),
+            ],
+            devicePlaylists: [DevicePlaylist(id: "sp_local_200", title: "Kept", songs: [])],
+            sort: .dateAdded,
+            trackAddedDates: ["new-song": 300, "old-song": 100]
+        )
+        XCTAssertEqual(shelf.items.suffix(3).map(\.title), ["New download", "Kept", "Old download"])
+    }
+
     func testTheOnDeviceShelfListsTheFoldersSharesAndDownloadedPlaylists() {
         let settings = makeTestSettings()
         let kept = DevicePlaylist(id: "sp_local_2", title: "Kept", songs: [
@@ -197,5 +299,64 @@ final class LibraryShelfLogicTests: XCTestCase {
         XCTAssertEqual(CollectionsMetrics.gridColumns(available: 700), 4)
         XCTAssertEqual(CollectionsMetrics.gridColumns(available: 2000), 5)
         XCTAssertEqual(CollectionsMetrics.gridColumns(available: 100), 2)
+    }
+
+    func testAlbumCompletionFilterMatchesResolvedTrackDownloadCounts() {
+        let tracks = ["track-a", "track-b", "track-c"]
+
+        XCTAssertTrue(LibraryAlbumCompletionFilter.all.matches(trackIDs: nil, downloadedTrackIDs: []))
+        XCTAssertTrue(LibraryAlbumCompletionFilter.complete.matches(
+            trackIDs: tracks, downloadedTrackIDs: ["track-a", "track-b", "track-c", "unrelated"]
+        ))
+        XCTAssertTrue(LibraryAlbumCompletionFilter.partiallyDownloaded.matches(
+            trackIDs: tracks, downloadedTrackIDs: ["track-b"]
+        ))
+        XCTAssertTrue(LibraryAlbumCompletionFilter.notDownloaded.matches(trackIDs: tracks, downloadedTrackIDs: []))
+        XCTAssertFalse(LibraryAlbumCompletionFilter.complete.matches(trackIDs: nil, downloadedTrackIDs: []))
+        XCTAssertFalse(LibraryAlbumCompletionFilter.partiallyDownloaded.matches(trackIDs: [], downloadedTrackIDs: []))
+        XCTAssertFalse(LibraryAlbumCompletionFilter.notDownloaded.matches(trackIDs: nil, downloadedTrackIDs: []))
+    }
+
+    func testAlbumDownloadCountSortsBothWaysAndKeepsOriginalOrderForTies() {
+        let items = [
+            CollectionsFixtures.card("album-a", "Album A"),
+            CollectionsFixtures.card("album-b", "Album B"),
+            CollectionsFixtures.card("album-c", "Album C"),
+            CollectionsFixtures.card("album-d", "Album D"),
+        ]
+        let counts = ["album-a": 2, "album-b": 0, "album-c": 2]
+
+        XCTAssertEqual(
+            LibraryCategoryData.sorted(items, by: .downloadCountAscending, downloadedTrackCounts: counts).compactMap(\.browseId),
+            ["album-b", "album-d", "album-a", "album-c"]
+        )
+        XCTAssertEqual(
+            LibraryCategoryData.sorted(items, by: .downloadCountDescending, downloadedTrackCounts: counts).compactMap(\.browseId),
+            ["album-a", "album-c", "album-b", "album-d"]
+        )
+        XCTAssertEqual(LibraryCategorySort.options(for: .albums), LibraryCategorySort.allCases)
+        XCTAssertFalse(LibraryCategorySort.options(for: .songs).contains(.downloadCountAscending))
+        XCTAssertFalse(LibraryCategorySort.options(for: .playlists).contains(.downloadCountDescending))
+    }
+
+    func testLibraryCategoryConfigurationDefaultsToTheConfiguredVisibleOrder() {
+        let configuration = LibraryCategoryConfiguration(serialized: LibraryCategoryConfiguration.defaultValue)
+        XCTAssertEqual(configuration.visibleOrder, [.playlists, .artists, .albums, .songs])
+        XCTAssertEqual(configuration.serialized, LibraryCategoryConfiguration.defaultValue)
+    }
+
+    func testLibraryCategoryConfigurationPersistsVisibilityAndReordering() {
+        var configuration = LibraryCategoryConfiguration(serialized: LibraryCategoryConfiguration.defaultValue)
+        configuration.setVisible(true, for: .downloaded)
+        configuration.move(from: IndexSet(integer: 1), to: 4)
+
+        XCTAssertEqual(configuration.visibleOrder, [.playlists, .albums, .songs, .artists, .downloaded])
+        XCTAssertEqual(configuration.serialized, "playlists,albums,songs,artists,downloaded")
+    }
+
+    func testLibraryCategoryConfigurationKeepsHiddenCategoriesAndAddsNewOnes() {
+        let configuration = LibraryCategoryConfiguration(serialized: "songs,!artists,unknown")
+        XCTAssertEqual(configuration.visibleOrder, [.songs, .playlists, .albums, .downloaded])
+        XCTAssertEqual(configuration.serialized, "songs,!artists,playlists,albums,downloaded")
     }
 }

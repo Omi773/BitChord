@@ -81,6 +81,8 @@ enum AppRoute: Hashable {
     case folder(LocalFolder)
     case networkLibrary(NetworkLibraryKind)
     case settings
+    case storage
+    case storageHistory
     case equalizer
     case sources
     case account
@@ -91,6 +93,7 @@ enum AppRoute: Hashable {
     case replay
     /// "Show all" on a library shelf.
     case libraryShowAll(browseId: String, title: String)
+    case libraryCategory(LibraryCategory)
 
     /// The Downloads folder's page: `.folder(.downloads)`, spelled the way every caller already does.
     static var downloads: AppRoute { .folder(.downloads) }

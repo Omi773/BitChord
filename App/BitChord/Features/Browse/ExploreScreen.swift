@@ -13,6 +13,7 @@ struct ExploreScreen: View {
     var body: some View {
         let state = explore.state
         ScrollView {
+            TabBarScrollOffsetReader()
             VStack(alignment: .leading, spacing: 0) {
                 // One container per state (see HomeScreen: rows of different branches sharing ids
                 // in one lazy stack keep drawing the old branch).
@@ -32,6 +33,7 @@ struct ExploreScreen: View {
             .padding(.bottom, 16)
         }
         .refreshable { await explore.refresh(model.repository) }
+        .minimizesTabBarOnScroll()
         #if DEBUG
         .onChange(of: explore.state.value?.first?.items.first) { _, first in
             if let first, BrowseDebugLaunch.take("moodGenre") != nil { model.router.open(.moodGenre(first)) }

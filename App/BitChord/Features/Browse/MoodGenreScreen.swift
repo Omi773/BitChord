@@ -19,6 +19,7 @@ struct MoodGenreScreen: View {
         let state = page.state
         GeometryReader { proxy in
             ScrollView {
+                TabBarScrollOffsetReader()
                 VStack(alignment: .leading, spacing: 0) {
                     switch state {
                     case .loading:
@@ -36,6 +37,7 @@ struct MoodGenreScreen: View {
                 }
                 .padding(.bottom, 16)
             }
+            .minimizesTabBarOnScroll()
         }
         .navigationTitle(moodGenre.title)
         .navigationBarTitleDisplayMode(.large)

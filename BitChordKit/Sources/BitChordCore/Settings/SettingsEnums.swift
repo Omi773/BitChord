@@ -172,15 +172,24 @@ public enum LocalMusicSort: String, Codable, Hashable, Sendable, CaseIterable {
     case titleDesc = "TITLE_DESC"
     case dateAdded = "DATE_ADDED"
     case dateModified = "DATE_MODIFIED"
+    case sizeDesc = "SIZE_DESC"
 }
 
-/// Ordering for a Library "Show all" grid (playlists or albums). A card only carries a title, so
-/// there is nothing date-based to offer.
+/// Ordering for release groups in the Downloads Albums tab.
+public enum DownloadedAlbumSort: String, Codable, Hashable, Sendable, CaseIterable {
+    case defaultOrder = "DEFAULT"
+    case sizeDesc = "SIZE_DESC"
+    case sizeAsc = "SIZE_ASC"
+}
+
+/// Ordering for the Library's saved shelves and on-device music.
 public enum LibrarySort: String, Codable, Hashable, Sendable, CaseIterable {
-    /// The order the shelf arrived in: YouTube Music's own.
+    /// The order each section arrived in.
     case `default` = "DEFAULT"
     case titleAsc = "TITLE_ASC"
     case titleDesc = "TITLE_DESC"
+    /// Newest first; shelves without per-item timestamps retain their service order.
+    case dateAdded = "DATE_ADDED"
 }
 
 /// Ordering for the track list on an album or playlist page. A playlist's running order is the

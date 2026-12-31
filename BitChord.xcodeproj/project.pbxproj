@@ -75,32 +75,32 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BC0000000000000000000007 /* BitChord */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BitChord;
+			path = App/BitChord;
 			sourceTree = "<group>";
 		};
 		BC0000000000000000000008 /* BitChordTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BitChordTests;
+			path = App/BitChordTests;
 			sourceTree = "<group>";
 		};
 		BC0000000000000000000009 /* BitChordWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BitChordWidget;
+			path = App/BitChordWidget;
 			sourceTree = "<group>";
 		};
 		BC000000000000000000002E /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Shared;
+			path = App/Shared;
 			sourceTree = "<group>";
 		};
 		BC0000000000000000000044 /* BitChordShare */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BitChordShare;
+			path = App/BitChordShare;
 			sourceTree = "<group>";
 		};
 		BC0000000000000000000054 /* BitChordUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BitChordUITests;
+			path = App/BitChordUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -181,7 +181,7 @@
 				BC0000000000000000000048 /* BitChordShare-Info.plist */,
 				BC0000000000000000000049 /* BitChordShare.entitlements */,
 			);
-			path = Config;
+			path = App/Config;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -545,12 +545,12 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconGlassDark AppIconGlassClear AppIconGlassClearDark AppIconMonochrome";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Config/BitChord.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/Config/BitChord.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/BitChord-Info.plist";
+				INFOPLIST_FILE = "App/Config/BitChord-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = BitChord;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
@@ -580,12 +580,12 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconGlassDark AppIconGlassClear AppIconGlassClearDark AppIconMonochrome";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Config/BitChord.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/Config/BitChord.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/BitChord-Info.plist";
+				INFOPLIST_FILE = "App/Config/BitChord-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = BitChord;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
@@ -647,11 +647,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Config/BitChordWidget.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/Config/BitChordWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/BitChordWidget-Info.plist";
+				INFOPLIST_FILE = "App/Config/BitChordWidget-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = BitChord;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -672,11 +672,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Config/BitChordWidget.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/Config/BitChordWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/BitChordWidget-Info.plist";
+				INFOPLIST_FILE = "App/Config/BitChordWidget-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = BitChord;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -696,11 +696,11 @@
 		BC000000000000000000004C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Config/BitChordShare.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/Config/BitChordShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/BitChordShare-Info.plist";
+				INFOPLIST_FILE = "App/Config/BitChordShare-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = BitChord;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -720,11 +720,11 @@
 		BC000000000000000000004D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Config/BitChordShare.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/Config/BitChordShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/BitChordShare-Info.plist";
+				INFOPLIST_FILE = "App/Config/BitChordShare-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = BitChord;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -833,9 +833,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		BC000000000000000000000B /* XCLocalSwiftPackageReference "../BitChordKit" */ = {
+		BC000000000000000000000B /* XCLocalSwiftPackageReference "BitChordKit" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../BitChordKit;
+			relativePath = BitChordKit;
 		};
 /* End XCLocalSwiftPackageReference section */
 

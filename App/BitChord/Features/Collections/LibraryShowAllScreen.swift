@@ -8,8 +8,8 @@ import SwiftUI
 ///
 /// The same cards, at the grid width (as many columns as fit, two to five), run down the screen.
 /// Pins are re-read live, so a pin toggled from this page's own long-press menu moves the card at
-/// once; an explicit sort outranks the pins and orders the whole grid. The Playlists shelf keeps its
-/// New playlist tile at the head of the grid.
+/// once; sorting stays within the shelf and pinned playlists remain ahead of the rest. The Playlists
+/// shelf keeps its New playlist tile at the head of the grid.
 ///
 /// `browseId` is a Library shelf's key (`LibraryShelves.key(for:)`), read live from the library;
 /// any other id — a Home shelf's "more" — is fetched as a feed of cards.
@@ -33,8 +33,11 @@ struct LibraryShowAllScreen: View {
             return remote.map { HomeShelf(title: title, items: $0) }
         }
         if shelfTitle == L10n.onDevice {
+            let trackAddedDates = settings.librarySort == .dateAdded
+                ? LibraryShelves.trackAddedDates(from: model.downloadLibrary.records) : [:]
             return .success(LibraryShelves.onDevice(settings: settings, downloadedPlaylists: store.service.downloadedPlaylists,
-                                                    devicePlaylists: store.devicePlaylists.playlists))
+                                                    devicePlaylists: store.devicePlaylists.playlists, sort: settings.librarySort,
+                                                    trackAddedDates: trackAddedDates))
         }
         if isPlaylists && !store.service.isSignedIn {
             // Signed out, the Library's Playlists shelf holds only the playlists kept on this device.
@@ -54,13 +57,14 @@ struct LibraryShowAllScreen: View {
             let count = CollectionsMetrics.gridColumns(available: available)
             let columns = Array(repeating: GridItem(.flexible(), spacing: CollectionsMetrics.gridSpacing, alignment: .top), count: count)
             ScrollView {
+                TabBarScrollOffsetReader()
                 switch shelf {
                 case .loading:
                     ListSkeleton()
                 case .error(let message):
                     MessageState(message: message, actionLabel: L10n.retry) { Task { await reload() } }
                 case .success(let loaded):
-                    let sorted = loaded.pinnedFirst(settings.pinnedPlaylists).sortedForLibrary(settings.librarySort)
+                    let sorted = loaded.sortedForLibrary(settings.librarySort).pinnedFirst(settings.pinnedPlaylists)
                     LazyVGrid(columns: columns, spacing: 20) {
                         if isPlaylists && store.service.isSignedIn {
                             NewShelfCard(label: L10n.newPlaylist, subtitle: L10n.savedToYoutubeMusic, width: nil) {
@@ -80,6 +84,7 @@ struct LibraryShowAllScreen: View {
                     .padding(.vertical, 12)
                 }
             }
+            .minimizesTabBarOnScroll()
             .collectionsListBottomInset()
         }
         .navigationTitle(title)

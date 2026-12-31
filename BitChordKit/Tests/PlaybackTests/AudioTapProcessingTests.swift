@@ -116,6 +116,22 @@ final class AudioTapProcessingTests: EngineTestCase {
         XCTAssertEqual(h.engine.signalPath, .processed)
     }
 
+    func testBestEffortModeBypassesTheTapAndRestoresTheNormalSignalPath() async throws {
+        let item = try tone(4, name: "tap-bit-perfect")
+        let h = harness(queue: [item])
+        h.processors.values.forEach { $0.alters = true }
+        h.engine.setBitPerfectPlaybackEnabled(true)
+        h.engine.load(item, playWhenReady: false)
+        await waitUntil("opened without the processing tap") { h.engine.signalPath == .dspBypassed }
+        let deck = h.engine.deck(h.engine.activeDeckID)
+        XCTAssertNil(deck.current?.playerItem.audioMix)
+        XCTAssertEqual(h.engine.signalPath, .dspBypassed)
+
+        h.engine.setBitPerfectPlaybackEnabled(false)
+        await waitUntil("the ordinary DSP path returns") { h.engine.signalPath == .processed }
+        XCTAssertNotNil(deck.current?.playerItem.audioMix)
+    }
+
     func testDolbyAtmosIsPassedThroughForSpatialRendering() async throws {
         // The source says E-AC-3 JOC; the tap would see it already folded to PCM, so it is never
         // attached, and multichannel spatialization is allowed on the item.
@@ -249,6 +265,19 @@ final class PreferredSampleRatePolicyTests: XCTestCase {
     func testAnUnknownRateAsksForNothing() {
         XCTAssertNil(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.usb], trackSampleRate: nil))
         XCTAssertNil(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.usb], trackSampleRate: 0))
+    }
+
+    func testWiredRoutesAreOnlyAskedForTheTrackRateInBestEffortMode() {
+        XCTAssertNil(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.wired], trackSampleRate: 88_200))
+        XCTAssertEqual(
+            PreferredSampleRatePolicy.preferredSampleRate(
+                outputs: [.wired], trackSampleRate: 88_200, bitPerfectPlaybackEnabled: true
+            ),
+            88_200
+        )
+        XCTAssertNil(PreferredSampleRatePolicy.preferredSampleRate(
+            outputs: [.bluetooth, .airPlay], trackSampleRate: 44_100, bitPerfectPlaybackEnabled: true
+        ))
     }
 }
 

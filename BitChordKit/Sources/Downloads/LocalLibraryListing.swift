@@ -21,6 +21,8 @@ public struct LocalAlbumGroup: Hashable, Sendable, Identifiable {
     public var playlist: Bool
     /// In the order it was downloaded in, which is the release's own.
     public var songs: [Song]
+    /// True when at least one track in the release is marked explicit.
+    public var isExplicit: Bool { songs.contains { $0.isExplicit == true } }
     /// Whether this is a release the user asked for, or a grouping inferred.
     public var asked: Bool
     /// The release's own id where it has one (`asked:<id>`), else `tagged:<album>`. Not the title:
@@ -31,8 +33,8 @@ public struct LocalAlbumGroup: Hashable, Sendable, Identifiable {
 
 /// Sorting, searching and grouping the Downloads page's songs into its Songs / Artists / Albums tabs.
 public enum LocalLibraryListing {
-    /// `songs` in the order the sort menu asks for. Date orders are newest first, with the title
-    /// breaking ties; a track with no date sorts last.
+    /// `songs` in the order the sort menu asks for. Date orders are newest first, and size order is
+    /// largest first; title order breaks ties, while a track with no date sorts last.
     public static func sorted(_ songs: [Song], by order: LocalMusicSort) -> [Song] {
         let indexed = Array(songs.enumerated())
         func titleAscending(_ a: Song, _ b: Song) -> Bool? {
@@ -59,8 +61,31 @@ public enum LocalLibraryListing {
                 if a != b { return a > b }
                 return titleAscending(lhs.element, rhs.element) ?? (lhs.offset < rhs.offset)
             }
+        case .sizeDesc:
+            let sizes = songs.map { song -> Int64 in
+                guard let path = song.localPath else { return 0 }
+                return DownloadStore.fileSize(URL(fileURLWithPath: path))
+            }
+            ordered = indexed.sorted { lhs, rhs in
+                let a = sizes[lhs.offset], b = sizes[rhs.offset]
+                if a != b { return a > b }
+                return titleAscending(lhs.element, rhs.element) ?? (lhs.offset < rhs.offset)
+            }
         }
         return ordered.map(\.element)
+    }
+
+    /// Total bytes for local audio files, counting each physical path once.
+    public static func totalLocalFileSizeBytes(of songs: [Song]) -> Int64 {
+        var seenFiles = Set<String>()
+        return songs.reduce(into: Int64(0)) { total, song in
+            let url = song.localPath.map { URL(fileURLWithPath: $0) }
+                ?? song.localUri.flatMap(URL.init(string:)).flatMap { $0.isFileURL ? $0 : nil }
+            let key = url?.standardizedFileURL.path(percentEncoded: false) ?? "track:\(song.videoId)"
+            guard seenFiles.insert(key).inserted else { return }
+            let bytes = song.localFileSizeBytes ?? url.map(DownloadStore.fileSize) ?? 0
+            total += max(bytes, 0)
+        }
     }
 
     /// Whether `song` is a hit for a query typed into the search field: title, artist or album,
@@ -99,7 +124,8 @@ public enum LocalLibraryListing {
     /// whoever is looking. What matters is that the *named* ones win a collision: an album
     /// downloaded whole also stamps its name onto each track, so without this every one would
     /// appear twice. Releases lead, because a tag grouping is a guess and a recorded release is not.
-    public static func albums(in songs: [Song], collections: [DownloadedCollection], matching query: String = "") -> [LocalAlbumGroup] {
+    public static func albums(in songs: [Song], collections: [DownloadedCollection], matching query: String = "",
+                              pinnedAlbumKeys: Set<String> = [], albumSort: DownloadedAlbumSort = .defaultOrder) -> [LocalAlbumGroup] {
         let asked = collections.map { collection in
             LocalAlbumGroup(
                 title: collection.title,
@@ -133,17 +159,45 @@ public enum LocalLibraryListing {
                 key: "tagged:\(name)"
             )
         }
-        return (asked + derived)
+        let defaultOrder = (asked + derived)
             .map { (key: $0.title.lowercased(), album: $0) }
             .sorted { lhs, rhs in
                 if lhs.album.asked != rhs.album.asked { return lhs.album.asked }
                 return lhs.key < rhs.key
             }
             .map(\.album)
+        let ordered: [LocalAlbumGroup]
+        switch albumSort {
+        case .defaultOrder:
+            ordered = defaultOrder
+        case .sizeDesc, .sizeAsc:
+            let indexed = Array(defaultOrder.enumerated())
+            let sizes = defaultOrder.map { sizeBytes(of: $0) }
+            ordered = indexed.sorted { lhs, rhs in
+                let leftSize = sizes[lhs.offset], rightSize = sizes[rhs.offset]
+                if leftSize != rightSize { return albumSort == .sizeDesc ? leftSize > rightSize : leftSize < rightSize }
+                let titleOrder = lhs.element.title.compare(rhs.element.title, options: .caseInsensitive)
+                return titleOrder == .orderedSame ? lhs.offset < rhs.offset : titleOrder == .orderedAscending
+            }.map(\.element)
+        }
+        return (ordered.filter { pinnedAlbumKeys.contains($0.key) } + ordered.filter { !pinnedAlbumKeys.contains($0.key) })
             .filter { album in
                 query.isBlank
                     || album.title.range(of: query, options: .caseInsensitive) != nil
                     || album.artist.range(of: query, options: .caseInsensitive) != nil
             }
+    }
+
+    /// Adds each physical local audio file once, even when a release lists an alias of the same file.
+    private static func sizeBytes(of album: LocalAlbumGroup) -> Int64 {
+        var seenFiles = Set<String>()
+        return album.songs.reduce(into: Int64(0)) { total, song in
+            let url = song.localPath.map { URL(fileURLWithPath: $0) }
+                ?? song.localUri.flatMap(URL.init(string:)).flatMap { $0.isFileURL ? $0 : nil }
+            let key = url?.standardizedFileURL.path ?? "track:\(song.videoId)"
+            guard seenFiles.insert(key).inserted else { return }
+            let bytes = song.localFileSizeBytes ?? url.map(DownloadStore.fileSize) ?? 0
+            total += max(bytes, 0)
+        }
     }
 }

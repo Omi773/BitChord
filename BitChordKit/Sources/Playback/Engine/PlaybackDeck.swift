@@ -125,6 +125,7 @@ final class DeckEntry {
         trimmedEnd = time
         playerItem.forwardPlaybackEndTime = time.map { CMTime(seconds: $0, preferredTimescale: 1_000) } ?? .invalid
     }
+
 }
 
 /// What a deck tells the engine.

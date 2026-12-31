@@ -1,6 +1,30 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "explicit_only" : {
+      "comment" : "Filter downloaded songs and albums to explicit content only.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Explicit Only" } } }
+    },
+    "largest_files_first" : {
+      "comment" : "Sort downloaded tracks by local audio file size, largest first.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Largest Files First" } } }
+    },
+    "album_order" : {
+      "comment" : "Sort menu section heading for Downloads Albums ordering options.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Albums" } } }
+    },
+    "default_album_order" : {
+      "comment" : "Restore the default Downloads Albums ordering: named releases first, then inferred groups, both by title.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Default Album Order" } } }
+    },
+    "largest_albums_first" : {
+      "comment" : "Sort Downloads album groups by distinct local audio bytes, largest first.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Largest Albums First" } } }
+    },
+    "smallest_albums_first" : {
+      "comment" : "Sort Downloads album groups by distinct local audio bytes, smallest first.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Smallest Albums First" } } }
+    },
     "offline_backup" : {
       "comment" : "Library card and page title: songs already whole on the device, playable with no connection.",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Offline backup" } } }
@@ -16,6 +40,10 @@
     "no_downloaded_tracks" : {
       "comment" : "The Downloads folder with nothing in it. Android hard-coded this in MainViewModel's openDetail (\"No downloaded tracks\").",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No downloaded tracks" } } }
+    },
+    "retry_failed" : {
+      "comment" : "Action in the download manager sheet that retries every failed track in the batch.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Retry Failed" } } }
     }
   },
   "version" : "1.0"

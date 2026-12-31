@@ -12,13 +12,26 @@ import SwiftUI
 /// Android's centred frosted card becomes a sheet on iOS, keeping its header, groups and the
 /// full-width Done at the foot.
 struct AudioPipelineSheet: View {
-    let pipeline: AudioPipeline
+    /// Rebuilt while the sheet is visible so Observation tracks the player's current track and the
+    /// shared output snapshot, rather than freezing the pipeline when the sheet is presented.
+    let makePipeline: () -> AudioPipeline
     var isPlaying: Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(makePipeline: @escaping () -> AudioPipeline, isPlaying: Bool) {
+        self.makePipeline = makePipeline
+        self.isPlaying = isPlaying
+    }
+
+    init(pipeline: AudioPipeline, isPlaying: Bool) {
+        self.makePipeline = { pipeline }
+        self.isPlaying = isPlaying
+    }
+
     var body: some View {
+        let pipeline = makePipeline()
         VStack(spacing: 0) {
             VStack(spacing: 4) {
                 Text(L10n.audioPipeline)
@@ -28,6 +41,10 @@ struct AudioPipelineSheet: View {
                 Text(L10n.audioPipelineSubtitle)
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
+                Text(L10n.tr("bit_perfect_pipeline_note"))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.58))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
@@ -161,8 +178,3 @@ private struct SignalBus: View {
     }
 }
 
-/// A pipeline as it stood when the sheet was asked for, for `sheet(item:)`.
-struct PlayerPipelineSnapshot: Identifiable {
-    let id = UUID()
-    let pipeline: AudioPipeline
-}

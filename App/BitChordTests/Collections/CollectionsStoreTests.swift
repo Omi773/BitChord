@@ -1,7 +1,8 @@
 import BitChordCore
-import Downloads
+@testable import Downloads
 import InnerTube
 import PlaybackQueue
+import Observation
 import SwiftUI
 import XCTest
 @testable import BitChord
@@ -100,6 +101,43 @@ final class AlbumPlaylistPageTests: XCTestCase {
         XCTAssertGreaterThan(host.view.bounds.height, 0)
         let light = await self.host(AlbumPlaylistScreen(browseId: CollectionsFixtures.albumId, seed: nil), model: model, colorScheme: .light)
         XCTAssertGreaterThan(light.view.bounds.height, 0)
+    }
+
+    func testDownloadedOnlyFilterIsAvailableOnAlbumsAndPlaylists() async throws {
+        await enableAccessibilityTree()
+        for browseId in ["MPREb_filter_\(UUID().uuidString)", "VLPLfilter_\(UUID().uuidString)"] {
+            let service = FakeCollectionsService()
+            let songs = [
+                CollectionsFixtures.song("filter-a-\(UUID().uuidString)", "Filter Alpha"),
+                CollectionsFixtures.song("filter-b-\(UUID().uuidString)", "Filter Beta"),
+            ]
+            service.songPages[browseId] = .init(
+                songs: songs,
+                continuation: nil,
+                library: nil,
+                header: InnerTubeParser.BrowseHeader(title: "Filtered Release", subtitle: "Artist", thumbnailUrl: nil),
+                description: nil
+            )
+            let (model, _, _) = makeCollectionsTestModel(self, service: service)
+            let page = await host(AlbumPlaylistScreen(browseId: browseId, seed: nil), model: model,
+                                  inScene: true, settle: 0.8)
+            let filterFound = await page.view.control(identifier: "detail.downloadedFilter", label: "All Tracks")
+            let filterControl = try XCTUnwrap(filterFound, "the downloaded filter is missing: \(page.view.renderedLabels)")
+            XCTAssertTrue(filterControl.accessibilityActivate())
+            await waitUntil("the downloaded-only state hides unsaved rows") {
+                page.view.renderedLabels.contains("Downloaded Only")
+                    && !page.view.renderedLabels.contains("Filter Alpha")
+                    && !page.view.renderedLabels.contains("Filter Beta")
+            }
+            XCTAssertTrue(page.view.renderedLabels.contains(L10n.nothingMatches("")), "the normal empty state appears")
+
+            let allTracksFound = await page.view.control(identifier: "detail.downloadedFilter", label: "Downloaded Only")
+            let allTracksControl = try XCTUnwrap(allTracksFound, "the all-tracks option is missing: \(page.view.renderedLabels)")
+            XCTAssertTrue(allTracksControl.accessibilityActivate())
+            await waitUntil("all release tracks return when the filter is cleared") {
+                page.view.renderedLabels.contains("Filter Alpha") && page.view.renderedLabels.contains("Filter Beta")
+            }
+        }
     }
 
     /// DetailScreen.kt's header canvas: an album asks for its looping clip by title and credit once
@@ -427,10 +465,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(signedOut.calls.contains("library"))
     }
 
-    /// Signed out, as on Android, the Playlists shelf sits above the sign-in message with the
-    /// Import Spotify tile (an import is saved on this device). New playlist is left off: signed
-    /// out it can't make anything.
-    func testSignedOutTheLibraryOffersImportSpotifyButNotNewPlaylist() async {
+    /// Spotify import remains available while signed out, and the New Playlist control offers sign-in.
+    func testSignedOutTheLibraryOffersImportSpotifyAndNewPlaylist() async {
         await enableAccessibilityTree()
         let signedOut = FakeCollectionsService()
         signedOut.isSignedIn = false
@@ -440,14 +476,12 @@ final class LibraryTests: XCTestCase {
         let labels = host.view.renderedLabels
         XCTAssertTrue(labels.contains { $0.contains(L10n.importSpotify) }, "\(labels)")
         XCTAssertTrue(labels.contains { $0.contains(L10n.librarySignInDescription) }, "\(labels)")
-        XCTAssertFalse(labels.contains { $0.contains(L10n.newPlaylist) }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(L10n.newPlaylist) }, "\(labels)")
         XCTAssertFalse(signedOut.calls.contains("library"))
     }
 
-    /// Signed out, the playlists kept on this device follow Import Spotify on the Playlists shelf,
-    /// newest first. Its Show all lists them and nothing else: not On device's folders, and no New
-    /// playlist tile, which makes nothing while signed out.
-    func testSignedOutThePlaylistsShelfHoldsTheDevicePlaylists() async throws {
+    /// Signed-out device playlists are visible in the Playlists category, without a five-item cap.
+    func testSignedOutThePlaylistsCategoryShowsAllDevicePlaylists() async throws {
         await enableAccessibilityTree()
         let signedOut = FakeCollectionsService()
         signedOut.isSignedIn = false
@@ -455,31 +489,18 @@ final class LibraryTests: XCTestCase {
         for number in 1...5 {
             _ = store.saveDevicePlaylist(title: "Import \(number)", songs: [CollectionsFixtures.song("d\(number)", "Song")])
         }
-        let host = await host(LibraryScreen(), model: model, inScene: true, settle: 0.8)
-        await waitUntil("the device playlists are on screen") { host.view.renderedLabels.contains { $0.contains("Import 4") } }
+        let host = await host(LibraryCategoryScreen(category: .playlists), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the saved playlists appear in their category") {
+            host.view.renderedLabels.contains { $0.contains("Import 5") }
+        }
         let labels = host.view.renderedLabels
-        let spotify = try XCTUnwrap(labels.firstIndex { $0.contains(L10n.importSpotify) }, "\(labels)")
-        let newest = try XCTUnwrap(labels.firstIndex { $0.contains("Import 5") }, "\(labels)")
-        let older = try XCTUnwrap(labels.firstIndex { $0.contains("Import 4") }, "\(labels)")
-        XCTAssertLessThan(spotify, newest, "\(labels)")
-        XCTAssertLessThan(newest, older, "\(labels)")
-
-        // On device's own Show all comes first, the Playlists shelf's second.
-        let showAll = host.view.accessibleControls(identifier: "showAll", label: L10n.showAll)
-        XCTAssertGreaterThan(showAll.count, 1, "both shelves offer Show all: \(labels)")
-        XCTAssertTrue(try XCTUnwrap(showAll.last).accessibilityActivate(), "Show all took no tap")
-        let playlistsKey = LibraryShelves.keyPrefix + YTMusicRepository.playlistsShelfTitle
-        XCTAssertEqual(model.router.path(for: model.router.selectedTab).last,
-                       .libraryShowAll(browseId: playlistsKey, title: localizedLibraryShelfTitle(YTMusicRepository.playlistsShelfTitle)))
-
-        let grid = await self.host(LibraryShowAllScreen(browseId: playlistsKey, title: L10n.playlists), model: model, inScene: true, settle: 0.8)
-        await waitUntil("the grid's cards are on screen") { grid.view.renderedLabels.contains { $0.contains("Import 1") } }
-        let gridLabels = grid.view.renderedLabels
-        for number in 1...5 { XCTAssertTrue(gridLabels.contains { $0.contains("Import \(number)") }, "\(gridLabels)") }
-        XCTAssertFalse(gridLabels.contains { $0.contains(L10n.downloads) || $0.contains(L10n.newPlaylist) }, "\(gridLabels)")
+        for number in 1...5 {
+            XCTAssertTrue(labels.contains { $0.contains("Import \(number)") }, "missing playlist: \(labels)")
+        }
+        XCTAssertEqual(store.devicePlaylists.playlists.count, 5, "the category list is not capped")
     }
 
-    /// "Show all" reads the shelf live, pins first; the Playlists grid keeps its New playlist tile.
+    /// The retained Show all destination still reads the shelf live, pins first, and keeps its New playlist tile.
     func testShowAllRendersTheWholeShelf() async {
         await enableAccessibilityTree()
         let service = FakeCollectionsService()
@@ -502,6 +523,1037 @@ final class LibraryTests: XCTestCase {
             XCTAssertLessThan(create, mine, "the New playlist tile leads the grid")
             XCTAssertLessThan(mine, liked, "the pinned playlist comes first")
         }
+    }
+
+    /// The Library now leads with configurable categories; full collections appear on their detail pages.
+    func testTheLibraryShowsCategoriesAndCategoryDetailsShowTheirItems() async throws {
+        await enableAccessibilityTree()
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(
+            likedSongs: [],
+            librarySongs: [],
+            shelves: [
+                HomeShelf(title: "Playlists", items: [
+                    CollectionsFixtures.card("VLLM", "Liked Music"),
+                    CollectionsFixtures.card("VLPLmine", "Mine"),
+                ]),
+                HomeShelf(title: "Albums", items: (1...6).map { CollectionsFixtures.card("MPREb_\($0)", "Album \($0)") }),
+            ]
+        )
+        let (model, store, _) = makeCollectionsTestModel(self, service: service)
+        await store.loadLibrary()
+        XCTAssertTrue(model.settings.togglePinnedPlaylist("VLPLmine"))
+
+        let root = await host(LibraryScreen(), model: model, inScene: true, settle: 0.8)
+        let rootLabels = root.view.renderedLabels
+        XCTAssertTrue(rootLabels.contains { $0.contains(L10n.playlists) }, "\(rootLabels)")
+        XCTAssertTrue(rootLabels.contains { $0.contains(L10n.albums) }, "\(rootLabels)")
+        XCTAssertTrue(rootLabels.contains { $0.contains(L10n.newPlaylist) }, "\(rootLabels)")
+        XCTAssertTrue(rootLabels.contains { $0.contains(L10n.importSpotify) }, "\(rootLabels)")
+        XCTAssertFalse(rootLabels.contains { $0.contains("Album 1") }, "collection entries belong on their category page")
+
+        let playlists = await host(LibraryCategoryScreen(category: .playlists), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the playlist category rows are visible") {
+            playlists.view.renderedLabels.contains { $0.contains("Mine") }
+        }
+        let playlistLabels = playlists.view.renderedLabels
+        let mine = try XCTUnwrap(playlistLabels.firstIndex { $0.contains("Mine") }, "\(playlistLabels)")
+        let liked = try XCTUnwrap(playlistLabels.firstIndex { $0.contains("Liked Music") }, "\(playlistLabels)")
+        XCTAssertLessThan(mine, liked, "pinned playlists lead their category")
+
+        let albums = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the album category rows are visible") {
+            albums.view.renderedLabels.contains { $0.contains("Album 6") }
+        }
+        XCTAssertTrue(albums.view.renderedLabels.contains { $0.contains("Album 6") }, "the category list is not capped")
+    }
+
+    func testSelectAllLibraryAlbumsSelectsVisibleRowsAndDisablesWhenComplete() async throws {
+        await enableAccessibilityTree()
+        let firstAlbum = CollectionsFixtures.card("MPREb_select_all_first", "Select All First")
+        let secondAlbum = CollectionsFixtures.card("MPREb_select_all_second", "Select All Second")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [firstAlbum, secondAlbum]),
+        ])
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the album rows are visible") { page.view.renderedLabels.contains(secondAlbum.title) }
+
+        let begin = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(begin, "album selection is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        let firstRow = try XCTUnwrap(page.view.element(labelContaining: firstAlbum.title))
+        XCTAssertTrue(firstRow.accessibilityActivate())
+        await waitUntil("one visible album is selected") { page.view.renderedLabels.contains("1 \(L10n.selected)") }
+
+        let selectAll = await page.view.control(identifier: "library.category.albumSelectAll", label: L10n.selectAll)
+        XCTAssertTrue(try XCTUnwrap(selectAll, "Select All is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        await waitUntil("Select All adds the other visible album") {
+            page.view.renderedLabels.contains("2 \(L10n.selected)")
+        }
+        let allSelected = await page.view.control(identifier: "library.category.albumSelectAll", label: L10n.selectAll)
+        XCTAssertFalse(try XCTUnwrap(allSelected).accessibilityActivate(), "Select All is disabled once every visible album is selected")
+    }
+
+    func testLibraryAlbumDownloadedTrackCountTracksLocalDownloadChanges() async throws {
+        await enableAccessibilityTree()
+        let albumID = "MPREb_download_count"
+        let nextAlbumID = "MPREb_download_count_next"
+        let album = CollectionsFixtures.card(albumID, "Counted Album")
+        let nextAlbum = CollectionsFixtures.card(nextAlbumID, "Next Album")
+        let downloadedTrack = CollectionsFixtures.song("counted-download", "Downloaded Track")
+        let importedTrack = CollectionsFixtures.song("counted-import", "Imported Track")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [album, nextAlbum]),
+        ])
+        service.allSongsById[albumID] = [downloadedTrack, importedTrack]
+        service.allSongsById[nextAlbumID] = [CollectionsFixtures.song("other-album-track", "Other Album Track")]
+        let library = try makeTestDownloadedLibrary([], test: self)
+        let importedPath = "Imported/count-test.m4a"
+        try Data("imported audio".utf8).write(to: library.store.url(forRelativePath: importedPath))
+        library.rememberImported(SavedTrackRecord(
+            videoId: importedTrack.videoId, title: importedTrack.title, artist: importedTrack.artist,
+            path: importedPath, origin: .imported
+        ))
+        let (model, _, _) = makeCollectionsTestModel(self, service: service, downloadLibrary: library)
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+
+        func albumRow(_ item: ShelfItem) -> NSObject? {
+            page.view.element(labelContaining: item.title)
+        }
+        await waitUntil("album track lists resolve and imported audio is excluded") {
+            albumRow(album)?.accessibilityLabel?.contains(L10n.trackCountPlural(0)) == true
+                && albumRow(nextAlbum)?.accessibilityLabel?.contains(L10n.trackCountPlural(0)) == true
+        }
+        let initialFirstIndex = try XCTUnwrap(page.view.renderedLabels.firstIndex { $0.contains(album.title) })
+        let initialNextIndex = try XCTUnwrap(page.view.renderedLabels.firstIndex { $0.contains(nextAlbum.title) })
+        XCTAssertLessThan(initialFirstIndex, initialNextIndex, "download counts do not reorder Library albums")
+
+        let downloadedPath = "Tracks/count-test.m4a"
+        let downloadedFile = library.store.url(forRelativePath: downloadedPath)
+        try Data("downloaded audio".utf8).write(to: downloadedFile)
+        library.remember(asked: downloadedTrack, fetched: downloadedTrack, file: downloadedFile)
+        await waitUntil("the album count updates when a download is recorded") {
+            albumRow(album)?.accessibilityLabel?.contains(L10n.trackCountPlural(1)) == true
+        }
+        let downloadedFirstIndex = try XCTUnwrap(page.view.renderedLabels.firstIndex { $0.contains(album.title) })
+        let downloadedNextIndex = try XCTUnwrap(page.view.renderedLabels.firstIndex { $0.contains(nextAlbum.title) })
+        XCTAssertLessThan(downloadedFirstIndex, downloadedNextIndex, "adding a download does not reorder Library albums")
+
+        XCTAssertTrue(library.delete(downloadedTrack.videoId))
+        await waitUntil("the album count updates when a download is removed") {
+            albumRow(album)?.accessibilityLabel?.contains(L10n.trackCountPlural(0)) == true
+        }
+        let finalFirstIndex = try XCTUnwrap(page.view.renderedLabels.firstIndex { $0.contains(album.title) })
+        let finalNextIndex = try XCTUnwrap(page.view.renderedLabels.firstIndex { $0.contains(nextAlbum.title) })
+        XCTAssertLessThan(finalFirstIndex, finalNextIndex, "removing a download does not reorder Library albums")
+    }
+
+    func testAlbumDownloadCountSortsReorderLiveAsTracksAreAddedAndRemoved() async throws {
+        await enableAccessibilityTree()
+        let albums = [
+            CollectionsFixtures.card("MPREb_sort_count_a", "Sort Album A"),
+            CollectionsFixtures.card("MPREb_sort_count_b", "Sort Album B"),
+            CollectionsFixtures.card("MPREb_sort_count_c", "Sort Album C"),
+        ]
+        let albumTracks = [
+            [CollectionsFixtures.song("sort-a1", "Sort A Track 1"), CollectionsFixtures.song("sort-a2", "Sort A Track 2")],
+            [CollectionsFixtures.song("sort-b1", "Sort B Track 1"), CollectionsFixtures.song("sort-b2", "Sort B Track 2")],
+            [CollectionsFixtures.song("sort-c1", "Sort C Track 1"), CollectionsFixtures.song("sort-c2", "Sort C Track 2")],
+        ]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: albums),
+        ])
+        for (album, tracks) in zip(albums, albumTracks) {
+            service.allSongsById[album.browseId!] = tracks
+        }
+        let library = makeTestDownloadLibrary(self)
+        let (model, _, _) = makeCollectionsTestModel(self, service: service, downloadLibrary: library)
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+
+        func albumOrder() -> [String] {
+            let labels = page.view.renderedLabels
+            return albums.compactMap { album -> (String, Int)? in
+                guard let index = labels.firstIndex(where: { $0.contains(album.title) }) else { return nil }
+                return (album.title, index)
+            }.sorted { $0.1 < $1.1 }.map(\.0)
+        }
+
+        func expectOrder(_ expected: [String], _ description: String) async {
+            await waitUntil(description) { albumOrder() == expected }
+            XCTAssertEqual(albumOrder(), expected, description)
+        }
+
+        func selectSort(_ option: LibraryCategorySort) async throws {
+            let sortMenu = await page.view.control(identifier: "library.category.sortFilter", label: "Sort and Filter")
+            XCTAssertTrue(try XCTUnwrap(sortMenu, "the sort menu is missing").accessibilityActivate())
+            let choice = await page.view.control(identifier: "", label: option.label)
+            XCTAssertTrue(try XCTUnwrap(choice, "missing sort option \(option.label): \(page.view.renderedLabels)").accessibilityActivate())
+        }
+
+        await waitUntil("all album track lists resolve") {
+            albums.allSatisfy { page.view.element(labelContaining: $0.title)?.accessibilityLabel?.contains(L10n.trackCountPlural(0)) == true }
+        }
+        try await selectSort(.downloadCountAscending)
+        await expectOrder(["Sort Album A", "Sort Album B", "Sort Album C"], "ascending sort starts with the original order when counts tie")
+
+        func save(_ song: Song) throws {
+            let file = library.store.url(forRelativePath: "Tracks/\(song.videoId).m4a")
+            try Data("downloaded \(song.videoId)".utf8).write(to: file)
+            library.remember(asked: song, fetched: song, file: file)
+        }
+
+        try save(albumTracks[1][0])
+        await expectOrder(["Sort Album A", "Sort Album C", "Sort Album B"], "ascending sort moves an album down after a download is added")
+        try save(albumTracks[2][0])
+        try save(albumTracks[2][1])
+        await expectOrder(["Sort Album A", "Sort Album B", "Sort Album C"], "ascending sort reflects a higher downloaded-track count")
+
+        XCTAssertTrue(library.delete(albumTracks[2][1].videoId))
+        await expectOrder(["Sort Album A", "Sort Album B", "Sort Album C"], "equal counts preserve the original Library order")
+
+        try await selectSort(.downloadCountDescending)
+        await expectOrder(["Sort Album B", "Sort Album C", "Sort Album A"], "descending sort starts with the most downloaded albums")
+        try save(albumTracks[2][1])
+        await expectOrder(["Sort Album C", "Sort Album B", "Sort Album A"], "descending sort moves an album up after another download")
+
+        XCTAssertTrue(library.delete(albumTracks[1][0].videoId))
+        await expectOrder(["Sort Album C", "Sort Album A", "Sort Album B"], "descending sort reorders after a download is removed")
+        XCTAssertTrue(library.delete(albumTracks[2][0].videoId))
+        XCTAssertTrue(library.delete(albumTracks[2][1].videoId))
+        await expectOrder(["Sort Album A", "Sort Album B", "Sort Album C"], "removing the remaining downloads restores the tie order")
+    }
+
+    func testAlbumCompletionFilterTracksLocalDownloadsAndPreservesTitleSort() async throws {
+        await enableAccessibilityTree()
+        let albumD = CollectionsFixtures.card("MPREb_completion_d", "Completion Album D")
+        let albumB = CollectionsFixtures.card("MPREb_completion_b", "Completion Album B")
+        let albumA = CollectionsFixtures.card("MPREb_completion_a", "Completion Album A")
+        let albumC = CollectionsFixtures.card("MPREb_completion_c", "Completion Album C")
+        let albums = [albumD, albumB, albumA, albumC]
+        let tracksB = [CollectionsFixtures.song("completion-b1", "B Track 1"), CollectionsFixtures.song("completion-b2", "B Track 2")]
+        let tracksC = [CollectionsFixtures.song("completion-c1", "C Track 1"), CollectionsFixtures.song("completion-c2", "C Track 2")]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: albums),
+        ])
+        let importedAlbumTrack = CollectionsFixtures.song("completion-a1", "A Track 1")
+        service.allSongsById[albumD.browseId!] = [CollectionsFixtures.song("completion-d1", "D Track 1")]
+        service.allSongsById[albumB.browseId!] = tracksB
+        service.allSongsById[albumA.browseId!] = [importedAlbumTrack]
+        service.allSongsById[albumC.browseId!] = tracksC
+        let library = makeTestDownloadLibrary(self)
+        let importedPath = "Imported/completion-imported.m4a"
+        try Data("imported audio".utf8).write(to: library.store.url(forRelativePath: importedPath))
+        library.rememberImported(SavedTrackRecord(
+            videoId: importedAlbumTrack.videoId, title: importedAlbumTrack.title, artist: importedAlbumTrack.artist,
+            path: importedPath, origin: .imported
+        ))
+        let (model, _, _) = makeCollectionsTestModel(self, service: service, downloadLibrary: library)
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+
+        func albumOrder() -> [String] {
+            let labels = page.view.renderedLabels
+            return albums.compactMap { album -> (String, Int)? in
+                guard let index = labels.firstIndex(where: { $0.contains(album.title) }) else { return nil }
+                return (album.title, index)
+            }.sorted { $0.1 < $1.1 }.map(\.0)
+        }
+
+        func expectOrder(_ expected: [String], _ description: String) async {
+            await waitUntil(description) { albumOrder() == expected }
+            XCTAssertEqual(albumOrder(), expected, description)
+        }
+
+        func selectMenuOption(_ label: String) async throws {
+            let menu = await page.view.control(identifier: "library.category.sortFilter", label: "Sort and Filter")
+            XCTAssertTrue(try XCTUnwrap(menu, "the sort and filter menu is missing").accessibilityActivate())
+            let option = await page.view.control(identifier: "", label: label)
+            XCTAssertTrue(try XCTUnwrap(option, "missing menu option \(label): \(page.view.renderedLabels)").accessibilityActivate())
+        }
+
+        func save(_ song: Song) throws {
+            let file = library.store.url(forRelativePath: "Tracks/completion-\(song.videoId).m4a")
+            try Data("downloaded \(song.videoId)".utf8).write(to: file)
+            library.remember(asked: song, fetched: song, file: file)
+        }
+
+        await waitUntil("all album track lists resolve") {
+            albums.allSatisfy { page.view.element(labelContaining: $0.title)?.accessibilityLabel?.contains(L10n.trackCountPlural(0)) == true }
+        }
+        try await selectMenuOption(LibraryCategorySort.title.label)
+        await expectOrder(["Completion Album A", "Completion Album B", "Completion Album C", "Completion Album D"], "title sort orders the albums before filtering")
+
+        try await selectMenuOption(LibraryAlbumCompletionFilter.complete.label)
+        await expectOrder([], "complete filter excludes albums without downloaded tracks")
+        try save(tracksB[0])
+        try save(tracksB[1])
+        await expectOrder(["Completion Album B"], "a newly complete album appears immediately")
+        try save(tracksC[0])
+        await expectOrder(["Completion Album B"], "a partially downloaded album is not complete")
+        try save(tracksC[1])
+        await expectOrder(["Completion Album B", "Completion Album C"], "completion updates when the final track is downloaded")
+
+        XCTAssertTrue(library.delete(tracksB[1].videoId))
+        await expectOrder(["Completion Album C"], "removing a track removes an album from the complete results")
+        try await selectMenuOption(LibraryAlbumCompletionFilter.partiallyDownloaded.label)
+        await expectOrder(["Completion Album B"], "partial filter shows albums with some but not all tracks")
+        XCTAssertTrue(library.delete(tracksB[0].videoId))
+        await expectOrder([], "partial results update when the last local track is removed")
+
+        try await selectMenuOption(LibraryAlbumCompletionFilter.notDownloaded.label)
+        await expectOrder(["Completion Album A", "Completion Album B", "Completion Album D"], "not-downloaded results retain the selected title sort")
+        XCTAssertTrue(library.delete(tracksC[0].videoId))
+        XCTAssertTrue(library.delete(tracksC[1].videoId))
+        await expectOrder(["Completion Album A", "Completion Album B", "Completion Album C", "Completion Album D"], "removing an album's remaining downloads updates the filter")
+        try save(tracksB[0])
+        await expectOrder(["Completion Album A", "Completion Album C", "Completion Album D"], "adding a local download removes the album from not-downloaded results")
+    }
+
+    func testLibraryAlbumProgressUpdatesForQueuedDownloadsCompletionAndCancellation() async throws {
+        await enableAccessibilityTree()
+        let albumID = "MPREb_active_progress"
+        let album = CollectionsFixtures.card(albumID, "Active Progress Album")
+        let tracks = [
+            CollectionsFixtures.song("progress-track-a", "Progress Track A"),
+            CollectionsFixtures.song("progress-track-b", "Progress Track B"),
+            CollectionsFixtures.song("progress-track-c", "Progress Track C"),
+        ]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [album]),
+        ])
+        service.allSongsById[albumID] = tracks
+        let library = makeTestDownloadLibrary(self)
+        let network = FakeNetworkStatusProvider(.cellular)
+        let (model, _, _) = makeCollectionsTestModel(
+            self, service: service, downloadLibrary: library, network: network
+        )
+        defer { model.downloads.cancelAll() }
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+
+        func albumLabel() -> String? {
+            page.view.element(labelContaining: album.title)?.accessibilityLabel
+        }
+        await waitUntil("the album's track list resolves") {
+            albumLabel()?.contains(L10n.trackCountPlural(0)) == true
+        }
+
+        let target = DownloadTarget(id: albumID, title: album.title, subtitle: album.subtitle)
+        XCTAssertEqual(model.downloads.download(tracks, as: target).queued, tracks.count)
+        await waitUntil("queued album tracks show completed progress") {
+            albumLabel()?.contains("0 / 3") == true
+        }
+
+        let more = await page.view.control(identifier: "library.category.more", label: L10n.more)
+        XCTAssertTrue(try XCTUnwrap(more, "the layout menu is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        let grid = await page.view.control(identifier: "", label: "Grid")
+        XCTAssertTrue(try XCTUnwrap(grid, "the Grid choice is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        await waitUntil("the grid card keeps showing active progress") {
+            page.view.element(labelContaining: album.title)?.accessibilityLabel?.contains("0 / 3") == true
+        }
+
+        let completedPath = "Tracks/progress-completed.m4a"
+        let completedFile = library.store.url(forRelativePath: completedPath)
+        try Data("completed track".utf8).write(to: completedFile)
+        library.remember(asked: tracks[0], fetched: tracks[0], file: completedFile)
+        model.downloads.cancel(tracks[0].videoId)
+        await waitUntil("a completed track advances the album progress") {
+            page.view.element(labelContaining: album.title)?.accessibilityLabel?.contains("1 / 3") == true
+        }
+
+        model.downloads.cancelAll()
+        await waitUntil("canceling the remaining tracks restores the downloaded-track count") {
+            page.view.element(labelContaining: album.title)?.accessibilityLabel?.contains(L10n.trackCountPlural(1)) == true
+                && page.view.element(labelContaining: album.title)?.accessibilityLabel?.contains("1 / 3") != true
+        }
+    }
+
+    func testAlbumDownloadProgressCountsQueuedAndRunningTracksAndHidesAfterCancellation() {
+        let ids = ["progress-a", "progress-b", "progress-c"]
+        let downloadedIDs: Set<String> = [ids[0]]
+
+        XCTAssertEqual(
+            LibraryAlbumDownloadProgress.current(
+                trackIDs: ids, downloadedIDs: downloadedIDs, activeDownloads: [ids[1]: .queued]
+            ),
+            LibraryAlbumDownloadProgress(completed: 1, total: 3)
+        )
+        XCTAssertEqual(
+            LibraryAlbumDownloadProgress.current(
+                trackIDs: ids, downloadedIDs: downloadedIDs, activeDownloads: [ids[2]: .running(fraction: 0.42)]
+            ),
+            LibraryAlbumDownloadProgress(completed: 1, total: 3)
+        )
+        XCTAssertNil(LibraryAlbumDownloadProgress.current(
+            trackIDs: ids, downloadedIDs: downloadedIDs, activeDownloads: ["other-album-track": .queued]
+        ), "an unrelated queued track does not activate album progress")
+        XCTAssertNil(LibraryAlbumDownloadProgress.current(
+            trackIDs: ids, downloadedIDs: downloadedIDs, activeDownloads: [ids[1]: .failed(reason: "Failed")]
+        ), "failed tracks are not active progress")
+        XCTAssertNil(LibraryAlbumDownloadProgress.current(
+            trackIDs: ids, downloadedIDs: downloadedIDs, activeDownloads: [:]
+        ), "canceled or completed queues fall back to the saved-track count")
+    }
+
+    func testSelectedLibraryAlbumsDownloadInLibraryOrderWithReleaseTargets() async throws {
+        await enableAccessibilityTree()
+        let firstAlbumID = "MPREb_batch_first"
+        let secondAlbumID = "MPREb_batch_second"
+        let firstAlbum = ShelfItem(title: "Album First", subtitle: "Artist First", thumbnailUrl: "https://example.com/first.jpg",
+                                   videoId: nil, browseId: firstAlbumID)
+        let secondAlbum = ShelfItem(title: "Album Second", subtitle: "Artist Second", thumbnailUrl: "https://example.com/second.jpg",
+                                    videoId: nil, browseId: secondAlbumID)
+        let firstTracks = [CollectionsFixtures.song("first-track-1", "First Track 1"),
+                           CollectionsFixtures.song("first-track-2", "First Track 2")]
+        let secondTracks = [CollectionsFixtures.song("second-track-1", "Second Track 1")]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [firstAlbum, secondAlbum]),
+        ])
+        service.allSongsById[firstAlbumID] = firstTracks
+        service.allSongsById[secondAlbumID] = secondTracks
+        let (model, store, _) = makeCollectionsTestModel(self, service: service)
+        var batches: [([Song], DownloadTarget?)] = []
+        store.enqueueDownloads = { songs, target in batches.append((songs, target)) }
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the album rows are visible") { page.view.renderedLabels.contains(secondAlbum.title) }
+
+        func select(_ album: ShelfItem) throws {
+            let row = try XCTUnwrap(page.view.element(labelContaining: album.title), "missing \(album.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate(), "\(album.title) did not toggle selection")
+        }
+
+        let beginSelection = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(beginSelection).accessibilityActivate())
+        try select(secondAlbum)
+        await waitUntil("the first album is selected") { page.view.renderedLabels.contains("1 \(L10n.selected)") }
+
+        let clearFound = await page.view.control(identifier: "library.category.albumSelectionClear", label: L10n.clear)
+        XCTAssertTrue(try XCTUnwrap(clearFound).accessibilityActivate())
+        await waitUntil("Clear removes the album selection") { page.view.renderedLabels.contains("0 \(L10n.selected)") }
+        try select(secondAlbum)
+        try select(firstAlbum)
+        await waitUntil("both albums are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let cancelFound = await page.view.control(identifier: "library.category.albumSelectionCancel", label: L10n.cancel)
+        XCTAssertTrue(try XCTUnwrap(cancelFound).accessibilityActivate())
+        await waitUntil("Cancel exits album selection") { page.view.renderedLabels.contains("Select Albums") }
+        XCTAssertTrue(batches.isEmpty, "cancelling does not enqueue downloads")
+
+        let reselect = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(reselect).accessibilityActivate())
+        try select(secondAlbum)
+        try select(firstAlbum)
+        await waitUntil("both albums are selected again") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+        let downloadFound = await page.view.control(identifier: "library.category.albumSelectionDownload", label: L10n.download)
+        XCTAssertTrue(try XCTUnwrap(downloadFound).accessibilityActivate())
+
+        await waitUntil("each album is queued with its own release target") { batches.count == 2 }
+        XCTAssertEqual(batches.map { $0.0.map(\.videoId) }, [firstTracks.map(\.videoId), secondTracks.map(\.videoId)])
+        XCTAssertEqual(batches.map { $0.1?.id }, [firstAlbumID, secondAlbumID], "album order follows Library order, not selection order")
+        XCTAssertEqual(batches.map { $0.1?.title }, [firstAlbum.title, secondAlbum.title])
+        XCTAssertEqual(batches.map { $0.1?.subtitle }, [firstAlbum.subtitle, secondAlbum.subtitle])
+        XCTAssertEqual(batches.map { $0.1?.thumbnailUrl }, [firstAlbum.thumbnailUrl, secondAlbum.thumbnailUrl])
+        XCTAssertEqual(batches.map { $0.1?.playlist }, [false, false])
+        await waitUntil("batch download exits selection mode") { page.view.renderedLabels.contains("Select Albums") }
+    }
+
+    func testSelectedLibraryAlbumsRemoveOnlyDownloadedTracksInLibraryOrder() async throws {
+        await enableAccessibilityTree()
+        let firstID = "MPREb_remove_first"
+        let secondID = "MPREb_remove_second"
+        let untouchedID = "MPREb_remove_untouched"
+        let firstAlbum = ShelfItem(title: "Remove Album First", subtitle: "Artist First", thumbnailUrl: nil,
+                                   videoId: nil, browseId: firstID)
+        let secondAlbum = ShelfItem(title: "Remove Album Second", subtitle: "Artist Second", thumbnailUrl: nil,
+                                    videoId: nil, browseId: secondID)
+        let untouchedAlbum = ShelfItem(title: "Untouched Album", subtitle: "Artist Third", thumbnailUrl: nil,
+                                       videoId: nil, browseId: untouchedID)
+        let firstDownloaded = CollectionsFixtures.song("remove-first-downloaded", "First Downloaded Track")
+        let firstNotDownloaded = CollectionsFixtures.song("remove-first-online", "First Online Track")
+        let secondDownloaded = CollectionsFixtures.song("remove-second-downloaded", "Second Downloaded Track")
+        let untouchedDownloaded = CollectionsFixtures.song("remove-untouched-downloaded", "Untouched Downloaded Track")
+        let remoteLiked = CollectionsFixtures.song("remove-remote-liked", "Remote Like")
+        let remoteLibrary = CollectionsFixtures.song("remove-remote-library", "Remote Library Track")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [remoteLiked], librarySongs: [remoteLibrary], shelves: [
+            HomeShelf(title: "Albums", items: [firstAlbum, secondAlbum, untouchedAlbum]),
+        ])
+        service.allSongsById[secondID] = [secondDownloaded]
+        service.allSongsById[untouchedID] = [untouchedDownloaded]
+        let library = try makeTestDownloadedLibrary([firstDownloaded, secondDownloaded, untouchedDownloaded], test: self)
+        let imported = try await importTones(1, into: library, test: self)[0]
+        service.allSongsById[firstID] = [firstDownloaded, firstNotDownloaded, imported]
+        let (model, store, _) = makeCollectionsTestModel(self, service: service, downloadLibrary: library)
+        model.likeState.set(.like, for: remoteLiked.videoId)
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the album rows are visible") { page.view.renderedLabels.contains(untouchedAlbum.title) }
+
+        func select(_ album: ShelfItem) throws {
+            let row = try XCTUnwrap(page.view.element(labelContaining: album.title), "missing \(album.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate(), "\(album.title) did not toggle selection")
+        }
+
+        let beginSelection = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(beginSelection).accessibilityActivate())
+        try select(secondAlbum)
+        try select(firstAlbum)
+        await waitUntil("both albums are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+        let remove = await page.view.control(
+            identifier: "library.category.albumSelectionRemoveDownloads", label: "Remove Downloaded Tracks"
+        )
+        XCTAssertTrue(try XCTUnwrap(remove).accessibilityActivate())
+
+        await waitUntil("only selected album downloads are removed") {
+            Set(library.records.keys) == Set([untouchedDownloaded.videoId, imported.videoId])
+                && service.calls.filter { $0.hasPrefix("all:") } == ["all:\(firstID)", "all:\(secondID)"]
+        }
+        XCTAssertFalse(library.isDownloaded(firstDownloaded.videoId))
+        XCTAssertFalse(library.isDownloaded(secondDownloaded.videoId))
+        XCTAssertTrue(library.isDownloaded(firstNotDownloaded.videoId) == false, "an online-only album track stays absent")
+        XCTAssertEqual(library.records[imported.videoId]?.origin, .imported, "removal leaves imported audio untouched")
+        XCTAssertTrue(library.isDownloaded(untouchedDownloaded.videoId), "an unselected album's local track remains")
+        XCTAssertEqual(store.library.value?.likedSongs.map(\.videoId), [remoteLiked.videoId])
+        XCTAssertEqual(store.library.value?.librarySongs.map(\.videoId), [remoteLibrary.videoId])
+        XCTAssertEqual(model.likeState.status(for: remoteLiked.videoId), .like)
+        XCTAssertTrue(service.libraryTokens.isEmpty, "local removal does not change remote library state")
+    }
+
+    func testAddSelectedLibraryAlbumsOpensPickerInAlbumAndTrackOrderAndKeepsSelectionOnDismiss() async throws {
+        await enableAccessibilityTree()
+        let firstID = "MPREb_picker_first"
+        let secondID = "MPREb_picker_second"
+        let firstAlbum = ShelfItem(title: "Picker Album First", subtitle: "Artist First", thumbnailUrl: nil,
+                                   videoId: nil, browseId: firstID)
+        let secondAlbum = ShelfItem(title: "Picker Album Second", subtitle: "Artist Second", thumbnailUrl: nil,
+                                    videoId: nil, browseId: secondID)
+        let firstTracks = [CollectionsFixtures.song("album-picker-first-1", "First Track 1"),
+                           CollectionsFixtures.song("album-picker-first-2", "First Track 2")]
+        let secondTracks = [CollectionsFixtures.song("album-picker-second-1", "Second Track 1")]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [firstAlbum, secondAlbum]),
+        ])
+        service.allSongsById[firstID] = firstTracks
+        service.allSongsById[secondID] = secondTracks
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the album rows are visible") { page.view.renderedLabels.contains(secondAlbum.title) }
+
+        func select(_ album: ShelfItem) throws {
+            let row = try XCTUnwrap(page.view.element(labelContaining: album.title), "missing \(album.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate(), "\(album.title) did not toggle selection")
+        }
+
+        let beginSelection = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(beginSelection).accessibilityActivate())
+        try select(secondAlbum)
+        try select(firstAlbum)
+        await waitUntil("both albums are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let addFound = await page.view.control(identifier: "library.category.albumSelectionAddToPlaylist", label: L10n.addToPlaylist)
+        XCTAssertTrue(try XCTUnwrap(addFound).accessibilityActivate())
+        await waitUntil("the picker receives each album's tracks in Library order") {
+            if case .playlistPicker(let songs) = model.router.sheet {
+                return songs.map(\.videoId) == (firstTracks + secondTracks).map(\.videoId)
+            }
+            return false
+        }
+        XCTAssertEqual(service.calls.filter { $0.hasPrefix("all:") }, ["all:\(firstID)", "all:\(secondID)"],
+                       "album tracks resolve sequentially in Library order")
+        XCTAssertTrue(page.view.renderedLabels.contains("2 \(L10n.selected)"), "opening the picker keeps selection mode active")
+
+        model.router.dismissSheet()
+        XCTAssertTrue(page.view.renderedLabels.contains("2 \(L10n.selected)"), "dismissing the picker without choosing a playlist keeps the selection")
+    }
+
+    func testSelectedLibraryAlbumsPlayNextInLibraryOrderAndExitSelection() async throws {
+        await enableAccessibilityTree()
+        let firstID = "MPREb_queue_next_first"
+        let secondID = "MPREb_queue_next_second"
+        let firstAlbum = CollectionsFixtures.card(firstID, "Queue Next Album First")
+        let secondAlbum = CollectionsFixtures.card(secondID, "Queue Next Album Second")
+        let firstTracks = [CollectionsFixtures.song("queue-next-first-1", "First Track 1"),
+                           CollectionsFixtures.song("queue-next-first-2", "First Track 2")]
+        let secondTracks = [CollectionsFixtures.song("queue-next-second-1", "Second Track 1")]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [firstAlbum, secondAlbum]),
+        ])
+        service.allSongsById[firstID] = firstTracks
+        service.allSongsById[secondID] = secondTracks
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let harness = PlayerHarness(test: self)
+        harness.settings.swipeToPlayNext = true
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, player: harness.player,
+                              inScene: true, settle: 0.8)
+        let nowPlaying = CollectionsFixtures.song("queue-next-current", "Now Playing")
+        harness.player.play([nowPlaying])
+        await waitUntil("the current track is ready") { harness.player.currentSong?.videoId == nowPlaying.videoId }
+        await waitUntil("the album rows are visible") { page.view.renderedLabels.contains(secondAlbum.title) }
+
+        let begin = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(begin).accessibilityActivate())
+        for album in [secondAlbum, firstAlbum] {
+            let row = try XCTUnwrap(page.view.element(labelContaining: album.title))
+            XCTAssertTrue(row.accessibilityActivate())
+        }
+        await waitUntil("both albums are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let playNext = await page.view.control(
+            identifier: "library.category.selectionQueuePreferred", label: L10n.playNext
+        )
+        XCTAssertTrue(try XCTUnwrap(playNext, "Play Next should be preferred: \(page.view.renderedLabels)").accessibilityActivate())
+        let addToQueue = await page.view.control(
+            identifier: "library.category.selectionQueueAlternate", label: L10n.addToQueue
+        )
+        XCTAssertNotNil(addToQueue, "Add to Queue remains available as the alternate action")
+
+        await waitUntil("album tracks resolve in Library and track order and play next") {
+            service.calls.filter { $0.hasPrefix("all:") } == ["all:\(firstID)", "all:\(secondID)"]
+                && harness.player.songs.map(\.videoId) == [nowPlaying.videoId] + firstTracks.map(\.videoId) + secondTracks.map(\.videoId)
+        }
+        await waitUntil("Play Next exits album selection mode") { page.view.renderedLabels.contains("Select Albums") }
+    }
+
+    func testSelectedLibraryAlbumsUseSwipePreferenceForAddToQueue() async throws {
+        await enableAccessibilityTree()
+        let firstID = "MPREb_queue_end_first"
+        let secondID = "MPREb_queue_end_second"
+        let firstAlbum = CollectionsFixtures.card(firstID, "Queue Album First")
+        let secondAlbum = CollectionsFixtures.card(secondID, "Queue Album Second")
+        let firstTracks = [CollectionsFixtures.song("queue-end-first-1", "First Track 1"),
+                           CollectionsFixtures.song("queue-end-first-2", "First Track 2")]
+        let secondTracks = [CollectionsFixtures.song("queue-end-second-1", "Second Track 1")]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [firstAlbum, secondAlbum]),
+        ])
+        service.allSongsById[firstID] = firstTracks
+        service.allSongsById[secondID] = secondTracks
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let harness = PlayerHarness(test: self)
+        harness.settings.swipeToPlayNext = false
+        let page = await host(LibraryCategoryScreen(category: .albums), model: model, player: harness.player,
+                              inScene: true, settle: 0.8)
+        let nowPlaying = CollectionsFixtures.song("queue-end-current", "Now Playing")
+        let alreadyQueued = CollectionsFixtures.song("queue-end-existing", "Already Queued")
+        harness.player.play([nowPlaying])
+        await waitUntil("the current track is ready") { harness.player.currentSong?.videoId == nowPlaying.videoId }
+        harness.player.addToQueue([alreadyQueued])
+        await waitUntil("the existing track is queued") { harness.player.sections.user.count == 1 }
+        await waitUntil("the album rows are visible") { page.view.renderedLabels.contains(secondAlbum.title) }
+
+        let begin = await page.view.control(identifier: "library.category.selectAlbums", label: "Select Albums")
+        XCTAssertTrue(try XCTUnwrap(begin).accessibilityActivate())
+        for album in [secondAlbum, firstAlbum] {
+            let row = try XCTUnwrap(page.view.element(labelContaining: album.title))
+            XCTAssertTrue(row.accessibilityActivate())
+        }
+        await waitUntil("both albums are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let addToQueue = await page.view.control(
+            identifier: "library.category.selectionQueuePreferred", label: L10n.addToQueue
+        )
+        XCTAssertTrue(try XCTUnwrap(addToQueue, "Add to Queue should be preferred: \(page.view.renderedLabels)").accessibilityActivate())
+        let playNext = await page.view.control(
+            identifier: "library.category.selectionQueueAlternate", label: L10n.playNext
+        )
+        XCTAssertNotNil(playNext, "Play Next remains available as the alternate action")
+
+        await waitUntil("album tracks resolve in Library and track order and join the queue") {
+            service.calls.filter { $0.hasPrefix("all:") } == ["all:\(firstID)", "all:\(secondID)"]
+                && harness.player.songs.map(\.videoId) == [nowPlaying.videoId, alreadyQueued.videoId]
+                    + firstTracks.map(\.videoId) + secondTracks.map(\.videoId)
+        }
+        await waitUntil("Add to Queue exits album selection mode") { page.view.renderedLabels.contains("Select Albums") }
+    }
+
+    func testSelectedLibraryPlaylistsDownloadInLibraryOrderWithTargetsAndSkipDevicePlaylists() async throws {
+        await enableAccessibilityTree()
+        let firstID = "VLPL_batch_first"
+        let secondID = "VLPL_batch_second"
+        let firstPlaylist = ShelfItem(title: "Playlist First", subtitle: "Artist First", thumbnailUrl: "https://example.com/playlist-first.jpg",
+                                      videoId: nil, browseId: firstID)
+        let secondPlaylist = ShelfItem(title: "Playlist Second", subtitle: "Artist Second", thumbnailUrl: "https://example.com/playlist-second.jpg",
+                                       videoId: nil, browseId: secondID)
+        let firstTracks = [CollectionsFixtures.song("playlist-first-1", "First Track 1"),
+                           CollectionsFixtures.song("playlist-first-2", "First Track 2")]
+        let secondTracks = [CollectionsFixtures.song("playlist-second-1", "Second Track 1")]
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Playlists", items: [firstPlaylist, secondPlaylist]),
+        ])
+        service.allSongsById[firstID] = firstTracks
+        service.allSongsById[secondID] = secondTracks
+        let (model, store, _) = makeCollectionsTestModel(self, service: service)
+        let devicePlaylist = store.saveDevicePlaylist(title: "Device Only", songs: [CollectionsFixtures.song("device-only", "Local Track")])
+        var batches: [([Song], DownloadTarget?)] = []
+        store.enqueueDownloads = { songs, target in batches.append((songs, target)) }
+        let page = await host(LibraryCategoryScreen(category: .playlists), model: model, inScene: true, settle: 0.8)
+        await waitUntil("online and device-only playlists are visible") {
+            page.view.renderedLabels.contains(firstPlaylist.title)
+                && page.view.renderedLabels.contains(secondPlaylist.title)
+                && page.view.renderedLabels.contains(devicePlaylist.title)
+        }
+
+        func select(_ playlist: ShelfItem) throws {
+            let row = try XCTUnwrap(page.view.element(labelContaining: playlist.title), "missing \(playlist.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate(), "\(playlist.title) did not toggle selection")
+        }
+
+        let beginSelection = await page.view.control(identifier: "library.category.selectPlaylists", label: "Select Playlists")
+        XCTAssertTrue(try XCTUnwrap(beginSelection).accessibilityActivate())
+        try select(secondPlaylist)
+        await waitUntil("the first online playlist is selected") { page.view.renderedLabels.contains("1 \(L10n.selected)") }
+
+        let deviceRow = try XCTUnwrap(page.view.element(labelContaining: devicePlaylist.title), "device playlist missing from selection mode")
+        XCTAssertTrue(deviceRow.accessibilityActivate(), "the device playlist remains navigable")
+        XCTAssertTrue(page.view.renderedLabels.contains("1 \(L10n.selected)"), "device-only playlists are not selectable")
+
+        let clearFound = await page.view.control(identifier: "library.category.playlistSelectionClear", label: L10n.clear)
+        XCTAssertTrue(try XCTUnwrap(clearFound).accessibilityActivate())
+        await waitUntil("Clear removes the playlist selection") { page.view.renderedLabels.contains("0 \(L10n.selected)") }
+        try select(secondPlaylist)
+        try select(firstPlaylist)
+        await waitUntil("both online playlists are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let cancelFound = await page.view.control(identifier: "library.category.playlistSelectionCancel", label: L10n.cancel)
+        XCTAssertTrue(try XCTUnwrap(cancelFound).accessibilityActivate())
+        await waitUntil("Cancel exits playlist selection") { page.view.renderedLabels.contains("Select Playlists") }
+        XCTAssertTrue(batches.isEmpty, "cancelling does not enqueue downloads")
+
+        let reselect = await page.view.control(identifier: "library.category.selectPlaylists", label: "Select Playlists")
+        XCTAssertTrue(try XCTUnwrap(reselect).accessibilityActivate())
+        try select(secondPlaylist)
+        try select(firstPlaylist)
+        await waitUntil("both playlists are selected again") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+        let downloadFound = await page.view.control(identifier: "library.category.playlistSelectionDownload", label: L10n.download)
+        XCTAssertTrue(try XCTUnwrap(downloadFound).accessibilityActivate())
+
+        await waitUntil("each playlist is fetched and queued with its own target") { batches.count == 2 }
+        XCTAssertEqual(service.calls.filter { $0.hasPrefix("all:") }, ["all:\(firstID)", "all:\(secondID)"],
+                       "playlists are resolved sequentially in Library order, not tap order")
+        XCTAssertEqual(batches.map { $0.0.map(\.videoId) }, [firstTracks.map(\.videoId), secondTracks.map(\.videoId)],
+                       "track order within each playlist is preserved")
+        XCTAssertEqual(batches.map { $0.1?.id }, [firstID, secondID])
+        XCTAssertEqual(batches.map { $0.1?.title }, [firstPlaylist.title, secondPlaylist.title])
+        XCTAssertEqual(batches.map { $0.1?.subtitle }, [firstPlaylist.subtitle, secondPlaylist.subtitle])
+        XCTAssertEqual(batches.map { $0.1?.thumbnailUrl }, [firstPlaylist.thumbnailUrl, secondPlaylist.thumbnailUrl])
+        XCTAssertEqual(batches.map { $0.1?.playlist }, [true, true])
+        await waitUntil("batch download exits selection mode") { page.view.renderedLabels.contains("Select Playlists") }
+    }
+
+    func testLibrarySongsCanBeSelectedAndDownloadedInCurrentOrder() async throws {
+        await enableAccessibilityTree()
+        let first = CollectionsFixtures.song("library-first", "Library First")
+        let second = CollectionsFixtures.song("library-second", "Library Second")
+        let third = CollectionsFixtures.song("library-third", "Library Third")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [first, second], librarySongs: [third], shelves: [])
+        let (model, store, _) = makeCollectionsTestModel(self, service: service)
+        var enqueued: [[Song]] = []
+        var targets: [DownloadTarget?] = []
+        store.enqueueDownloads = { songs, target in
+            enqueued.append(songs)
+            targets.append(target)
+        }
+        let harness = PlayerHarness(test: self)
+        let page = await host(LibraryCategoryScreen(category: .songs), model: model, player: harness.player,
+                              inScene: true, settle: 0.8)
+        await waitUntil("the Library Songs rows are visible") {
+            page.view.renderedLabels.contains { $0.contains(third.title) }
+        }
+
+        let selectFound = await page.view.control(identifier: "library.category.select", label: "Select Songs")
+        let selectButton = try XCTUnwrap(selectFound, "the selection control is missing: \(page.view.renderedLabels)")
+        XCTAssertTrue(selectButton.accessibilityActivate())
+
+        func select(_ song: Song) throws {
+            let row = try XCTUnwrap(page.view.element(labelContaining: song.title), "missing \(song.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate(), "\(song.title) did not toggle selection")
+        }
+        try select(third)
+        await waitUntil("the first song is selected") { page.view.renderedLabels.contains("1 \(L10n.selected)") }
+        try select(first)
+        await waitUntil("the selected count is shown") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let selectAllFound = await page.view.control(identifier: "library.category.selectAll", label: L10n.selectAll)
+        let selectAllButton = try XCTUnwrap(selectAllFound, "Select All is missing: \(page.view.renderedLabels)")
+        XCTAssertTrue(selectAllButton.accessibilityActivate())
+        await waitUntil("Select All adds the remaining visible song") { page.view.renderedLabels.contains("3 \(L10n.selected)") }
+        let allSelectedFound = await page.view.control(identifier: "library.category.selectAll", label: L10n.selectAll)
+        let allSelectedButton = try XCTUnwrap(allSelectedFound, "Select All disappeared: \(page.view.renderedLabels)")
+        XCTAssertFalse(allSelectedButton.accessibilityActivate(), "Select All is disabled when every visible song is selected")
+
+        let downloadFound = await page.view.control(identifier: "library.category.selectionDownload", label: L10n.download)
+        let downloadButton = try XCTUnwrap(downloadFound, "the Download selection action is missing: \(page.view.renderedLabels)")
+        XCTAssertTrue(downloadButton.accessibilityActivate())
+        XCTAssertEqual(enqueued.first?.map(\.videoId), [first.videoId, second.videoId, third.videoId], "the batch follows the Library's song order, not tap order")
+        XCTAssertEqual(targets.count, 1)
+        if let target = targets.first { XCTAssertNil(target, "individual Library songs are queued without a release target") }
+        await waitUntil("selection mode closes after enqueuing") { page.view.renderedLabels.contains("Select Songs") }
+
+        let playbackRow = try XCTUnwrap(page.view.element(labelContaining: second.title))
+        XCTAssertTrue(playbackRow.accessibilityActivate(), "normal row playback remains available after selection mode")
+        await waitUntil("the selected row's selection mode has ended and playback starts") {
+            harness.player.currentSong?.videoId == second.videoId
+        }
+        XCTAssertEqual(harness.player.songs.map(\.videoId), [first.videoId, second.videoId, third.videoId])
+    }
+
+    func testSelectAllDownloadedSongsSelectsRowsAndDisablesWhenComplete() async throws {
+        await enableAccessibilityTree()
+        let first = CollectionsFixtures.song("select-all-downloaded-a", "Downloaded A")
+        let second = CollectionsFixtures.song("select-all-downloaded-b", "Downloaded B")
+        let library = try makeTestDownloadedLibrary([first, second], test: self)
+        let (model, _, _) = makeCollectionsTestModel(self, downloadLibrary: library)
+        let page = await host(LibraryCategoryScreen(category: .downloaded), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the Downloaded category rows are visible") {
+            page.view.renderedLabels.contains(first.title) && page.view.renderedLabels.contains(second.title)
+        }
+
+        let begin = await page.view.control(identifier: "library.category.selectDownloadedSongs", label: "Select Downloaded Songs")
+        XCTAssertTrue(try XCTUnwrap(begin).accessibilityActivate())
+        let selectAll = await page.view.control(identifier: "library.category.downloadedSelectAll", label: L10n.selectAll)
+        XCTAssertTrue(try XCTUnwrap(selectAll, "Select All is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        await waitUntil("Select All selects every visible download") {
+            page.view.renderedLabels.contains("2 \(L10n.selected)")
+        }
+        let allSelected = await page.view.control(identifier: "library.category.downloadedSelectAll", label: L10n.selectAll)
+        XCTAssertFalse(try XCTUnwrap(allSelected).accessibilityActivate(), "Select All is disabled once every visible download is selected")
+    }
+
+    func testDownloadedSongsCanBeClearedCanceledAndRemovedWithoutChangingRemoteLibraryOrLikes() async throws {
+        await enableAccessibilityTree()
+        let kept = CollectionsFixtures.song("download-kept", "Kept Download")
+        let removedOne = CollectionsFixtures.song("download-removed-one", "Removed Download One")
+        let removedTwo = CollectionsFixtures.song("download-removed-two", "Removed Download Two")
+        let remoteLiked = CollectionsFixtures.song("remote-liked", "Remote Like")
+        let remoteLibrary = CollectionsFixtures.song("remote-library", "Remote Library Song")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [remoteLiked], librarySongs: [remoteLibrary], shelves: [])
+        let library = try makeTestDownloadedLibrary([kept, removedOne, removedTwo], test: self)
+        let (model, store, _) = makeCollectionsTestModel(self, service: service, downloadLibrary: library)
+        model.likeState.set(.like, for: remoteLiked.videoId)
+        let harness = PlayerHarness(test: self)
+        let page = await host(LibraryCategoryScreen(category: .downloaded), model: model, player: harness.player,
+                              inScene: true, settle: 0.8)
+        await waitUntil("the downloaded songs are visible") {
+            page.view.renderedLabels.contains(kept.title)
+                && page.view.renderedLabels.contains(removedOne.title)
+                && page.view.renderedLabels.contains(removedTwo.title)
+        }
+
+        func select(_ song: Song) throws {
+            let row = try XCTUnwrap(page.view.element(labelContaining: song.title), "missing \(song.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate(), "\(song.title) did not toggle selection")
+        }
+
+        let begin = await page.view.control(identifier: "library.category.selectDownloadedSongs", label: "Select Downloaded Songs")
+        XCTAssertTrue(try XCTUnwrap(begin, "the downloaded selection control is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        try select(removedOne)
+        await waitUntil("one local download is selected") { page.view.renderedLabels.contains("1 \(L10n.selected)") }
+
+        let clear = await page.view.control(identifier: "library.category.downloadedSelectionClear", label: L10n.clear)
+        XCTAssertTrue(try XCTUnwrap(clear).accessibilityActivate())
+        await waitUntil("Clear leaves selection mode active with no selected rows") {
+            page.view.renderedLabels.contains("0 \(L10n.selected)")
+        }
+        try select(removedOne)
+        let cancel = await page.view.control(identifier: "library.category.downloadedSelectionCancel", label: L10n.cancel)
+        XCTAssertTrue(try XCTUnwrap(cancel).accessibilityActivate())
+        await waitUntil("Cancel exits downloaded selection mode") {
+            page.view.accessibleControls(identifier: "library.category.selectDownloadedSongs", label: "Select Downloaded Songs").isEmpty == false
+        }
+        XCTAssertTrue(page.view.renderedLabels.contains(removedOne.title), "Cancel does not remove a download")
+
+        let normalRow = try XCTUnwrap(page.view.element(labelContaining: kept.title))
+        XCTAssertTrue(normalRow.accessibilityActivate(), "normal row playback remains available outside selection mode")
+        await waitUntil("the normal row starts playback") { harness.player.currentSong?.videoId == kept.videoId }
+
+        let reselect = await page.view.control(identifier: "library.category.selectDownloadedSongs", label: "Select Downloaded Songs")
+        XCTAssertTrue(try XCTUnwrap(reselect).accessibilityActivate())
+        try select(removedOne)
+        try select(removedTwo)
+        await waitUntil("both chosen downloads are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+        func confirmationButton(identifier: String, label: String) -> NSObject? {
+            if let button = page.view.accessibleControls(identifier: identifier, label: label).first { return button }
+            var controller = page.view.window?.rootViewController
+            while let presented = controller {
+                if let button = presented.view.accessibleControls(identifier: identifier, label: label).first { return button }
+                controller = presented.presentedViewController
+            }
+            return nil
+        }
+
+        let delete = await page.view.control(identifier: "library.category.downloadedSelectionDelete", label: L10n.delete)
+        XCTAssertTrue(try XCTUnwrap(delete, "the delete action is missing: \(page.view.renderedLabels)").accessibilityActivate())
+        let confirmationCancelID = "library.category.cancelDownloadedSelectionDelete"
+        await waitUntil("the native deletion confirmation appears") {
+            confirmationButton(identifier: confirmationCancelID, label: L10n.cancel) != nil
+        }
+        XCTAssertEqual(Set(library.records.keys), Set([kept.videoId, removedOne.videoId, removedTwo.videoId]),
+                       "opening the confirmation does not remove files")
+        XCTAssertTrue(page.view.renderedLabels.contains("2 \(L10n.selected)"), "the selection remains while confirmation is open")
+        let cancelConfirmation = try XCTUnwrap(confirmationButton(identifier: confirmationCancelID, label: L10n.cancel))
+        XCTAssertTrue(cancelConfirmation.accessibilityActivate())
+        await waitUntil("Cancel closes the confirmation") {
+            confirmationButton(identifier: confirmationCancelID, label: L10n.cancel) == nil
+        }
+        XCTAssertEqual(Set(library.records.keys), Set([kept.videoId, removedOne.videoId, removedTwo.videoId]))
+        XCTAssertTrue(page.view.renderedLabels.contains("2 \(L10n.selected)"), "Cancel leaves the selection intact")
+
+        let expectedFreedBytes = library.store.size(relativePath: "Tracks/test-1.m4a")
+            + library.store.size(relativePath: "Tracks/test-2.m4a")
+        let retryDelete = await page.view.control(identifier: "library.category.downloadedSelectionDelete", label: L10n.delete)
+        XCTAssertTrue(try XCTUnwrap(retryDelete).accessibilityActivate())
+        let confirmationDeleteID = "library.category.confirmDownloadedSelectionDelete"
+        await waitUntil("the destructive confirmation action appears") {
+            confirmationButton(identifier: confirmationDeleteID, label: L10n.delete) != nil
+        }
+        let confirmDelete = try XCTUnwrap(confirmationButton(identifier: confirmationDeleteID, label: L10n.delete))
+        XCTAssertTrue(confirmDelete.accessibilityActivate())
+
+        await waitUntil("the Downloaded category refreshes after deletion") {
+            page.view.renderedLabels.contains(kept.title)
+                && !page.view.renderedLabels.contains(removedOne.title)
+                && !page.view.renderedLabels.contains(removedTwo.title)
+        }
+        let expectedNotice = "2 files removed · \(DownloadStorageUsage.formatted(expectedFreedBytes)) freed"
+        await waitUntil("the inline notice reports deleted files and storage reclaimed") {
+            page.view.renderedIdentifiers.contains("library.category.storageReclaimed")
+                && page.view.renderedLabels.contains { $0.contains(expectedNotice) }
+        }
+        XCTAssertEqual(Set(library.records.keys), Set([kept.videoId]), "only the selected local copies are deleted")
+        XCTAssertEqual(Set(library.saved.keys), Set([kept.videoId]))
+        XCTAssertEqual(store.library.value?.likedSongs.map(\.videoId), [remoteLiked.videoId])
+        XCTAssertEqual(store.library.value?.librarySongs.map(\.videoId), [remoteLibrary.videoId])
+        XCTAssertEqual(model.likeState.status(for: remoteLiked.videoId), .like)
+        XCTAssertTrue(service.libraryTokens.isEmpty, "local deletion does not change remote library state")
+    }
+
+    func testAddSelectedLibrarySongsOpensPickerInLibraryOrderAndCancelKeepsSelection() async throws {
+        await enableAccessibilityTree()
+        let first = CollectionsFixtures.song("picker-first", "Picker First")
+        let second = CollectionsFixtures.song("picker-second", "Picker Second")
+        let third = CollectionsFixtures.song("picker-third", "Picker Third")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [first, second], librarySongs: [third], shelves: [])
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let page = await host(LibraryCategoryScreen(category: .songs), model: model, inScene: true, settle: 0.8)
+        await waitUntil("the Library Songs rows are visible") {
+            page.view.renderedLabels.contains { $0.contains(third.title) }
+        }
+
+        let selectFound = await page.view.control(identifier: "library.category.select", label: "Select Songs")
+        let selectButton = try XCTUnwrap(selectFound, "the selection control is missing: \(page.view.renderedLabels)")
+        XCTAssertTrue(selectButton.accessibilityActivate())
+        for song in [third, first] {
+            let row = try XCTUnwrap(page.view.element(labelContaining: song.title), "missing \(song.title): \(page.view.renderedLabels)")
+            XCTAssertTrue(row.accessibilityActivate())
+        }
+        await waitUntil("both Library songs are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let addFound = await page.view.control(identifier: "library.category.selectionAddToPlaylist", label: L10n.addToPlaylist)
+        let addButton = try XCTUnwrap(addFound, "Add to Playlist is missing: \(page.view.renderedLabels)")
+        XCTAssertTrue(addButton.accessibilityActivate())
+        XCTAssertEqual(model.router.sheet, .playlistPicker([first, third]), "the picker receives selected tracks in Library order")
+
+        model.router.dismissSheet()
+        XCTAssertTrue(page.view.renderedLabels.contains("2 \(L10n.selected)"), "dismissing without choosing a playlist keeps the selection")
+    }
+
+    func testSelectedLibrarySongsPlayNextInLibraryOrderAndExitSelection() async throws {
+        await enableAccessibilityTree()
+        let first = CollectionsFixtures.song("next-first", "Next First")
+        let second = CollectionsFixtures.song("next-second", "Next Second")
+        let third = CollectionsFixtures.song("next-third", "Next Third")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [first, second], librarySongs: [third], shelves: [])
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let harness = PlayerHarness(test: self)
+        harness.settings.swipeToPlayNext = true
+        let page = await host(LibraryCategoryScreen(category: .songs), model: model, player: harness.player,
+                              inScene: true, settle: 0.8)
+        let nowPlaying = CollectionsFixtures.song("next-current", "Now Playing")
+        harness.player.play([nowPlaying])
+        await waitUntil("the current track is ready") { harness.player.currentSong?.videoId == nowPlaying.videoId }
+        await waitUntil("the Library Songs rows are visible") { page.view.renderedLabels.contains(third.title) }
+
+        let selectFound = await page.view.control(identifier: "library.category.select", label: "Select Songs")
+        let select = try XCTUnwrap(selectFound)
+        XCTAssertTrue(select.accessibilityActivate())
+        for song in [second, first] {
+            let row = try XCTUnwrap(page.view.element(labelContaining: song.title))
+            XCTAssertTrue(row.accessibilityActivate())
+        }
+        await waitUntil("both tracks are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let playNextFound = await page.view.control(
+            identifier: "library.category.selectionQueuePreferred", label: L10n.playNext
+        )
+        let playNext = try XCTUnwrap(playNextFound, "the swipe preference should put Play Next first: \(page.view.renderedLabels)")
+        XCTAssertTrue(playNext.accessibilityActivate())
+        XCTAssertEqual(harness.player.songs.map(\.videoId), [nowPlaying.videoId, first.videoId, second.videoId])
+        await waitUntil("Play Next exits selection mode") { page.view.renderedLabels.contains("Select Songs") }
+    }
+
+    func testSelectedLibrarySongsUseSwipePreferenceForAddToQueue() async throws {
+        await enableAccessibilityTree()
+        let first = CollectionsFixtures.song("queue-first", "Queue First")
+        let second = CollectionsFixtures.song("queue-second", "Queue Second")
+        let third = CollectionsFixtures.song("queue-third", "Queue Third")
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [first, second], librarySongs: [third], shelves: [])
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let harness = PlayerHarness(test: self)
+        harness.settings.swipeToPlayNext = false
+        let page = await host(LibraryCategoryScreen(category: .songs), model: model, player: harness.player,
+                              inScene: true, settle: 0.8)
+        let nowPlaying = CollectionsFixtures.song("queue-current", "Now Playing")
+        let alreadyQueued = CollectionsFixtures.song("queue-existing", "Already Queued")
+        harness.player.play([nowPlaying])
+        await waitUntil("the current track is ready") { harness.player.currentSong?.videoId == nowPlaying.videoId }
+        harness.player.addToQueue([alreadyQueued])
+        await waitUntil("the existing song is queued") { harness.player.sections.user.count == 1 }
+        await waitUntil("the Library Songs rows are visible") { page.view.renderedLabels.contains(third.title) }
+
+        let selectFound = await page.view.control(identifier: "library.category.select", label: "Select Songs")
+        let select = try XCTUnwrap(selectFound)
+        XCTAssertTrue(select.accessibilityActivate())
+        for song in [second, first] {
+            let row = try XCTUnwrap(page.view.element(labelContaining: song.title))
+            XCTAssertTrue(row.accessibilityActivate())
+        }
+        await waitUntil("both tracks are selected") { page.view.renderedLabels.contains("2 \(L10n.selected)") }
+
+        let addToQueueFound = await page.view.control(
+            identifier: "library.category.selectionQueuePreferred", label: L10n.addToQueue
+        )
+        let addToQueue = try XCTUnwrap(addToQueueFound, "the swipe preference should put Add to Queue first: \(page.view.renderedLabels)")
+        XCTAssertTrue(addToQueue.accessibilityActivate())
+        XCTAssertEqual(harness.player.songs.map(\.videoId), [nowPlaying.videoId, alreadyQueued.videoId, first.videoId, second.videoId])
+        await waitUntil("Add to Queue exits selection mode") { page.view.renderedLabels.contains("Select Songs") }
+    }
+
+    /// Playlist creation stays available from the overview even when the account has no saved playlists.
+    func testSignedInPlaylistCreationAndSpotifyImportRemainAvailable() async throws {
+        await enableAccessibilityTree()
+        let service = FakeCollectionsService()
+        service.libraryPage = LibraryPage(likedSongs: [], librarySongs: [], shelves: [
+            HomeShelf(title: "Albums", items: [CollectionsFixtures.card("MPREb_first", "First album")]),
+        ])
+        let (model, _, _) = makeCollectionsTestModel(self, service: service)
+        let host = await host(LibraryScreen(), model: model, inScene: true, settle: 0.8)
+        let labels = host.view.renderedLabels
+        XCTAssertTrue(labels.contains { $0.contains(L10n.newPlaylist) }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(L10n.importSpotify) }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(L10n.albums) }, "\(labels)")
+        XCTAssertFalse(labels.contains { $0.contains("First album") }, "the category overview does not inline collection entries")
     }
 }
 
@@ -1089,6 +2141,40 @@ final class BrowseActionsMenuTests: XCTestCase {
         XCTAssertEqual(batch.1?.playlist, false)
     }
 
+    func testDownloadMissingAlbumTracksPreservesTrackAndReleaseOrder() throws {
+        let (store, _) = makeCollectionsStore()
+        let album = BrowseItem(
+            browseId: "MPREb_missing_tracks", title: "Partial Release", subtitle: "Artist",
+            thumbnailUrl: "https://example.com/cover.jpg", type: .album
+        )
+        let tracks = [
+            CollectionsFixtures.song("already-local", "Already Local"),
+            CollectionsFixtures.song("missing-first", "Missing First"),
+            CollectionsFixtures.song("missing-second", "Missing Second"),
+        ]
+        let missingTracks = LibraryAlbumDownloadSelection.missingTracks(
+            from: tracks, downloadedIDs: [tracks[0].videoId]
+        )
+        XCTAssertEqual(missingTracks.map(\.videoId), ["missing-first", "missing-second"])
+        XCTAssertTrue(LibraryAlbumDownloadSelection.hasMissingTracks(
+            tracks.map(\.videoId), downloadedIDs: [tracks[0].videoId]
+        ))
+        XCTAssertFalse(LibraryAlbumDownloadSelection.hasMissingTracks(
+            tracks.map(\.videoId), downloadedIDs: Set(tracks.map(\.videoId))
+        ), "the action is unavailable when every album track is downloaded")
+
+        var batches: [([Song], DownloadTarget?)] = []
+        store.enqueueDownloads = { batches.append(($0, $1)) }
+        store.downloadAll(missingTracks, item: album)
+        let batch = try XCTUnwrap(batches.first)
+        XCTAssertEqual(batch.0.map(\.videoId), ["missing-first", "missing-second"])
+        XCTAssertEqual(batch.1?.id, album.browseId)
+        XCTAssertEqual(batch.1?.title, album.title)
+        XCTAssertEqual(batch.1?.subtitle, album.subtitle)
+        XCTAssertEqual(batch.1?.thumbnailUrl, album.thumbnailUrl)
+        XCTAssertEqual(batch.1?.playlist, false)
+    }
+
     /// Queue rows work from a card whose page was never opened (the listing is fetched), and a card
     /// with nothing behind it says so.
     func testQueueRowsFetchTheListingForACard() async throws {
@@ -1112,9 +2198,15 @@ final class BrowseActionsMenuTests: XCTestCase {
         await enableAccessibilityTree()
         let service = FakeCollectionsService()
         let (model, store, _) = makeCollectionsTestModel(self, service: service)
+        let harness = PlayerHarness(test: self)
         let item = BrowseItem(browseId: CollectionsFixtures.albumId, title: "Discovery", subtitle: "", thumbnailUrl: nil, type: .album)
-        store.pageMenuContext = (CollectionsFixtures.albumId, CollectionsFixtures.albumSongs)
-        let page = await host(BrowseActionsSheet(item: item), model: model, inNavigation: false, inScene: true, settle: 0.8)
+        store.pageMenuContext = CollectionsPageMenuContext(
+            browseId: CollectionsFixtures.albumId,
+            songs: CollectionsFixtures.albumSongs,
+            queueSongs: [CollectionsFixtures.albumSongs[2]]
+        )
+        let page = await host(BrowseActionsSheet(item: item), model: model, player: harness.player,
+                              inNavigation: false, inScene: true, settle: 0.8)
         let queueRow = await page.view.control(identifier: "browseActions.playNext", label: L10n.playNext)
         XCTAssertNotNil(queueRow, "the page's sheet drew no rows: \(page.view.renderedLabels)")
         func draws(_ host: UIHostingController<AnyView>, _ identifier: String, _ label: String) -> Bool {
@@ -1125,6 +2217,11 @@ final class BrowseActionsMenuTests: XCTestCase {
         XCTAssertFalse(draws(page, "browseActions.play", L10n.play), "the page has Play beside the menu already")
         XCTAssertFalse(draws(page, "browseActions.shuffle", L10n.shuffle), "the page has Shuffle beside the menu already")
         XCTAssertFalse(draws(page, "browseActions.open", openLabel), "the page is already open")
+        let addToQueue = await page.view.control(identifier: "browseActions.addToQueue", label: L10n.addToQueue)
+        XCTAssertTrue(addToQueue?.accessibilityActivate() ?? false, "the queue action took no tap")
+        await waitUntil("the page queues only its visible tracks") {
+            harness.player.songs.map(\.videoId) == [CollectionsFixtures.albumSongs[2].videoId]
+        }
 
         let cardItem = BrowseItem(browseId: "VLPLx", title: "X", subtitle: "", thumbnailUrl: nil, type: .playlist)
         let card = await self.host(BrowseActionsSheet(item: cardItem), model: model, colorScheme: .light, inNavigation: false,
@@ -1155,6 +2252,24 @@ final class BrowseActionsMenuTests: XCTestCase {
             XCTAssertTrue(sheet.view.accessibleControls(identifier: "browseActions.share", label: L10n.share).isEmpty,
                           "signed in: \(signedIn), \(sheet.view.renderedLabels)")
         }
+    }
+
+    func testDownloadedAlbumActionsPinTheirLocalGroupKey() async throws {
+        await enableAccessibilityTree()
+        let store = DownloadStore(root: makeTemporaryDirectory(self))
+        try store.prepare()
+        let library = DownloadLibrary(store: store)
+        let (model, collections, _) = makeCollectionsTestModel(self, downloadLibrary: library)
+        let item = BrowseItem(browseId: "local:group:Mix", title: "Mix", subtitle: "", thumbnailUrl: nil, type: .other)
+        collections.pageMenuContext = CollectionsPageMenuContext(
+            browseId: item.browseId, songs: CollectionsFixtures.playlistSongs, downloadAlbumKey: "asked:VLPLmix"
+        )
+
+        let page = await host(BrowseActionsSheet(item: item), model: model, inNavigation: false, inScene: true, settle: 0.8)
+        let pin = await page.view.control(identifier: "browseActions.pinDownloadedAlbum", label: L10n.pin)
+        XCTAssertNotNil(pin, "the Downloads group menu omitted Pin: \(page.view.renderedLabels)")
+        XCTAssertTrue(pin?.accessibilityActivate() ?? false, "the pin action did not activate")
+        XCTAssertTrue(library.pinnedAlbumKeys.contains("asked:VLPLmix"))
     }
 }
 
@@ -1194,5 +2309,73 @@ final class DetailScrollTitleTests: XCTestCase {
         service.artistPages[CollectionsFixtures.artistId] = CollectionsFixtures.artistPage
         let (model, _, _) = makeCollectionsTestModel(self, service: service)
         try await check(ArtistScreen(browseId: CollectionsFixtures.artistId, seed: nil), model: model, title: "Daft Punk")
+    }
+}
+
+
+@MainActor
+@Observable
+private final class DownloadedBadgeTestState {
+    let library: DownloadLibrary
+    let videoId: String
+    var downloadState: DownloadState?
+
+    init(library: DownloadLibrary, videoId: String) {
+        self.library = library
+        self.videoId = videoId
+    }
+}
+
+@MainActor
+private struct DownloadedBadgeTestView: View {
+    let state: DownloadedBadgeTestState
+
+    var body: some View {
+        DownloadedBadge(videoId: state.videoId, tint: .green, library: state.library,
+                        downloadStateProvider: { state.downloadState })
+            .frame(width: 100, height: 40)
+    }
+}
+
+@MainActor
+final class DownloadedBadgeTests: XCTestCase {
+    func testBadgeTracksQueuedRunningCompletionAndCancellation() async throws {
+        await enableAccessibilityTree()
+        let (model, _, _) = makeCollectionsTestModel(self)
+        let library = makeTestDownloadLibrary(self)
+        let source = try TestAudio.tone(seconds: 1, format: .m4a, in: makeTemporaryDirectory(self), name: "Badge")
+        let importer = LocalMusicImporter(library: library)
+        let firstImport = await importer.importItems(at: [source])
+        let song = try XCTUnwrap(firstImport.imported.first)
+        XCTAssertTrue(library.delete(song.videoId))
+
+        let state = DownloadedBadgeTestState(library: library, videoId: song.videoId)
+        let host = await host(DownloadedBadgeTestView(state: state), model: model, inNavigation: false, inScene: true)
+        XCTAssertFalse(host.view.renderedLabels.contains(L10n.downloaded))
+
+        state.downloadState = .queued
+        await waitUntil("the queued marker appears") { host.view.renderedLabels.contains(L10n.queued) }
+
+        state.downloadState = .running(fraction: 0.42)
+        await waitUntil("the progress marker replaces the queued marker") {
+            host.view.renderedLabels.contains(L10n.downloading) && !host.view.renderedLabels.contains(L10n.queued)
+        }
+
+        state.downloadState = .queued
+        await waitUntil("the queued marker returns") { host.view.renderedLabels.contains(L10n.queued) }
+        state.downloadState = nil
+        await waitUntil("cancelling removes transient progress") {
+            !host.view.renderedLabels.contains(L10n.queued) && !host.view.renderedLabels.contains(L10n.downloading)
+        }
+
+        state.downloadState = .running(fraction: 0.9)
+        let completedImport = await importer.importItems(at: [source])
+        XCTAssertEqual(completedImport.imported.first?.videoId, song.videoId)
+        await waitUntil("the saved check takes priority when download completes") {
+            host.view.renderedLabels.contains(L10n.downloaded) && !host.view.renderedLabels.contains(L10n.downloading)
+        }
+        state.downloadState = nil
+        XCTAssertTrue(library.delete(song.videoId))
+        await waitUntil("deleting the saved track removes its check") { !host.view.renderedLabels.contains(L10n.downloaded) }
     }
 }

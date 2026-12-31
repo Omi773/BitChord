@@ -61,6 +61,23 @@ final class LocalLibraryListingTests: XCTestCase {
         XCTAssertEqual(LocalLibraryListing.sorted(songs, by: .dateModified).map(\.videoId), ["old", "newB", "newA", "none"])
     }
 
+    func testSizeOrderUsesLocalFileBytesAndTitleForTies() throws {
+        let directory = try makeTemporaryDirectory()
+        let fixtures: [(id: String, title: String, bytes: Int)] = [
+            ("tie-z", "Zulu", 4), ("small", "Small", 2), ("largest", "Largest", 8), ("tie-a", "Alpha", 4),
+        ]
+        let songs = try fixtures.map { fixture -> Song in
+            let file = directory.appending(path: "\(fixture.id).m4a")
+            try Data(repeating: 1, count: fixture.bytes).write(to: file)
+            var song = row(fixture.id, fixture.title)
+            song.localPath = file.path(percentEncoded: false)
+            return song
+        }
+
+        XCTAssertEqual(LocalLibraryListing.sorted(songs, by: .sizeDesc).map(\.videoId),
+                       ["largest", "tie-a", "tie-z", "small"])
+    }
+
     func testSearchMatchesTitleArtistOrAlbumCaseInsensitively() {
         let songs = [row("1", "Blinding Lights", artist: "The Weeknd", album: "After Hours"),
                      row("2", "Levitating", artist: "Dua Lipa", album: "Future Nostalgia")]
@@ -79,6 +96,43 @@ final class LocalLibraryListingTests: XCTestCase {
         XCTAssertEqual(LocalLibraryListing.artists(in: songs, matching: "ze").map(\.name), ["Zed"])
     }
 
+    func testAlbumSizeSortUsesDistinctLocalBytesPinsAndPreservesTrackOrder() {
+        var largeFirst = row("large-first", "First Track", album: "Large")
+        largeFirst.localPath = "/music/large-first.m4a"
+        largeFirst.localFileSizeBytes = 9
+        var largeSecond = row("large-second", "Second Track", album: "Large")
+        largeSecond.localPath = "/music/large-second.m4a"
+        largeSecond.localFileSizeBytes = 9
+        var alpha = row("alpha", "Alpha Track", album: "Alpha")
+        alpha.localPath = "/music/alpha.m4a"
+        alpha.localFileSizeBytes = 10
+        var zulu = row("zulu", "Zulu Track", album: "Zulu")
+        zulu.localPath = "/music/shared.m4a"
+        zulu.localFileSizeBytes = 10
+        var alias = row("alias", "Alias Track", album: "Zulu")
+        alias.localPath = "/music/shared.m4a"
+        alias.localFileSizeBytes = 10
+        var small = row("small", "Small Track", album: "Small")
+        small.localPath = "/music/small.m4a"
+        small.localFileSizeBytes = 2
+
+        let songs = [zulu, alias, largeFirst, alpha, largeSecond, small]
+        let largeRelease = DownloadedCollection(id: "large", title: "Large", subtitle: "", thumbnailUrl: nil,
+                                                playlist: false, songs: [largeSecond, largeFirst])
+        let smallRelease = DownloadedCollection(id: "small", title: "Small", subtitle: "", thumbnailUrl: nil,
+                                                playlist: false, songs: [small])
+
+        let largest = LocalLibraryListing.albums(in: songs, collections: [largeRelease, smallRelease],
+                                                  pinnedAlbumKeys: ["asked:small"], albumSort: .sizeDesc)
+        XCTAssertEqual(largest.map(\.key), ["asked:small", "asked:large", "tagged:Alpha", "tagged:Zulu"])
+        XCTAssertEqual(largest[1].songs.map(\.videoId), ["large-second", "large-first"], "album ordering never changes release track order")
+        XCTAssertEqual(largest.last?.songs.map(\.videoId), ["zulu", "alias"], "tag grouping keeps its existing track order")
+
+        let smallest = LocalLibraryListing.albums(in: songs, collections: [largeRelease, smallRelease],
+                                                   pinnedAlbumKeys: ["asked:small"], albumSort: .sizeAsc)
+        XCTAssertEqual(smallest.map(\.key), ["asked:small", "tagged:Alpha", "tagged:Zulu", "asked:large"])
+    }
+
     /// A release downloaded whole wins over the tag grouping of the same name, and leads the list;
     /// tracks with no album tag have no Albums row.
     func testAlbumsMergeAskedReleasesWithTagGroupingsWithoutDoubling() {
@@ -92,13 +146,76 @@ final class LocalLibraryListingTests: XCTestCase {
         XCTAssertEqual(albums[1].artist, "X", "an album with no subtitle is billed to its first track's artist")
         XCTAssertEqual(albums[0].artist, "Me")
         XCTAssertEqual(Set(albums.map(\.id)).count, albums.count, "keys are unique for ForEach")
+
+        let pinned = LocalLibraryListing.albums(in: songs, collections: [asked, mix],
+                                                pinnedAlbumKeys: ["asked:MPREb_1", "tagged:Another"])
+        XCTAssertEqual(pinned.map(\.key), ["asked:MPREb_1", "tagged:Another", "asked:VLPL1"])
+        XCTAssertEqual(pinned[0].songs.map(\.videoId), ["1", "2"], "pinning does not change a release's track order")
+        XCTAssertFalse(albums[2].isExplicit)
         XCTAssertEqual(LocalLibraryListing.albums(in: songs, collections: [asked, mix], matching: "anoth").map(\.title), ["Another"])
+
+        var explicitSong = songs[0]
+        explicitSong.isExplicit = true
+        let explicitAlbum = LocalLibraryListing.albums(in: [explicitSong], collections: []).first
+        XCTAssertTrue(explicitAlbum?.isExplicit == true)
     }
 }
 
 /// Deleting, pruning and the storage report.
 @MainActor
 final class DownloadLibraryStorageTests: XCTestCase {
+    func testDownloadedFileSizeRefreshesWhenReplacedAndRemoved() async throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        try store.prepare()
+        let file = store.tracksDirectory.appending(path: "Sized.m4a")
+        try Data(repeating: 1, count: 3).write(to: file)
+        let track = song("sized", title: "Sized")
+        let library = DownloadLibrary(store: store)
+        library.remember(asked: track, fetched: track, file: file)
+        XCTAssertEqual(library.song(for: track.videoId)?.localFileSizeBytes, 3)
+
+        let previousRevision = library.fileRevision
+        try Data(repeating: 2, count: 9).write(to: file, options: .atomic)
+        library.remember(asked: track, fetched: track, file: file)
+        XCTAssertGreaterThan(library.fileRevision, previousRevision, "replacing a file invalidates the Downloads listing")
+        let refreshed = await library.listSongs()
+        XCTAssertEqual(refreshed.first?.localFileSizeBytes, 9)
+
+        _ = library.delete([track.videoId])
+        let afterRemoval = await library.listSongs()
+        XCTAssertTrue(afterRemoval.isEmpty)
+    }
+
+    func testExplicitMetadataSurvivesDownloadLibraryReload() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        try store.prepare()
+        let file = store.tracksDirectory.appending(path: "Explicit.m4a")
+        try Data([1]).write(to: file)
+        var explicit = song("explicit")
+        explicit.isExplicit = true
+
+        let library = DownloadLibrary(store: store)
+        library.remember(asked: explicit, fetched: explicit, file: file)
+        XCTAssertTrue(library.records["explicit"]?.isExplicit == true)
+        XCTAssertTrue(library.song(for: "explicit")?.isExplicit == true)
+
+        let reopened = DownloadLibrary(store: store)
+        XCTAssertTrue(reopened.song(for: "explicit")?.isExplicit == true)
+    }
+
+    func testPinnedAlbumKeysSurviveDownloadLibraryReload() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        try store.prepare()
+        let library = DownloadLibrary(store: store)
+
+        XCTAssertTrue(library.togglePinnedAlbum("asked:MPREb_1"))
+        XCTAssertTrue(library.togglePinnedAlbum("tagged:After Hours"))
+        XCTAssertFalse(library.togglePinnedAlbum("asked:MPREb_1"))
+
+        let reopened = DownloadLibrary(store: store)
+        XCTAssertEqual(reopened.pinnedAlbumKeys, ["tagged:After Hours"])
+    }
+
     func testATemporaryReadFailureKeepsTheLibraryAndMergesDownloadsOnRetry() throws {
         let store = DownloadStore(root: try makeTemporaryDirectory())
         try store.prepare()
@@ -206,6 +323,45 @@ final class DownloadLibraryStorageTests: XCTestCase {
         await harness.manager.waitUntilIdle()
     }
 
+    func testStorageUsageGroupsDistinctDownloadedFilesByFormatAndKeepsImportsSeparate() async throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        try store.prepare()
+        let library = DownloadLibrary(store: store)
+
+        func addDownload(_ id: String, filename: String, bytes: Int, format: String?) throws -> URL {
+            let file = store.tracksDirectory.appending(path: filename)
+            try Data(repeating: 1, count: bytes).write(to: file)
+            let track = song(id)
+            library.remember(asked: track, fetched: track, file: file, downloadFormat: format)
+            return file
+        }
+
+        let flac = try addDownload("flac", filename: "flac.flac", bytes: 1_500, format: "FLAC")
+        let flacAlias = song("flac-alias")
+        library.remember(asked: flacAlias, fetched: flacAlias, file: flac, downloadFormat: "FLAC")
+        _ = try addDownload("aac-low", filename: "aac-low.m4a", bytes: 600, format: "AAC · 128 kbps")
+        _ = try addDownload("aac-high", filename: "aac-high.m4a", bytes: 300, format: "AAC · 256 kbps")
+        _ = try addDownload("unknown", filename: "unknown.mp3", bytes: 100, format: nil)
+
+        let importedFile = store.importedDirectory.appending(path: "imported.m4a")
+        try Data(repeating: 2, count: 2_000).write(to: importedFile)
+        let imported = song("imported")
+        library.rememberImported(SavedTrackRecord(videoId: imported.videoId, title: imported.title, artist: imported.artist,
+                                                   path: try XCTUnwrap(store.relativePath(of: importedFile)),
+                                                   downloadFormat: "FLAC", origin: .imported))
+
+        let usage = library.storageUsage()
+        XCTAssertEqual(usage.downloadedBytes, 2_500)
+        XCTAssertEqual(usage.importedBytes, 2_000)
+        XCTAssertEqual(usage.downloadedFormats.map(\.format), ["FLAC", "AAC · 128 kbps", "AAC · 256 kbps", nil])
+        XCTAssertEqual(usage.downloadedFormats.map(\.bytes), [1_500, 600, 300, 100])
+        XCTAssertEqual(usage.downloadedFormats.reduce(Int64(0)) { $0 + $1.bytes }, usage.downloadedBytes)
+
+        let asynchronous = await library.storageUsageAsync()
+        XCTAssertEqual(asynchronous.downloadedFormats, usage.downloadedFormats)
+        XCTAssertEqual(asynchronous.importedBytes, usage.importedBytes)
+    }
+
     /// The Downloads page's multi-select delete: the files go, the records go, and the space it
     /// reports is the space that was actually taken, covers included.
     func testMultiSelectDeleteFreesTheStorageItReports() async throws {
@@ -218,6 +374,10 @@ final class DownloadLibraryStorageTests: XCTestCase {
         XCTAssertEqual(before.partialBytes, 0)
         XCTAssertNotNil(before.availableBytes)
         XCTAssertEqual(before.totalBytes, before.downloadedBytes + before.artworkBytes)
+        let asynchronous = await harness.library.storageUsageAsync()
+        XCTAssertEqual(asynchronous.downloadedBytes, before.downloadedBytes)
+        XCTAssertEqual(asynchronous.artworkBytes, before.artworkBytes)
+        XCTAssertEqual(asynchronous.totalBytes, before.totalBytes)
 
         let deletion = harness.library.delete(["a", "b"])
         XCTAssertEqual(deletion.deletedFiles, 2)
@@ -312,6 +472,102 @@ final class DownloadLibraryStorageTests: XCTestCase {
         XCTAssertNotNil(harness.library.records["b"])
     }
 
+    func testStorageHistoryUpdatesDailyTotalsAndRetainsOnlyThirtyDays() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        let history = DownloadStorageHistory(store: store)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let firstDay = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 1, day: 1, hour: 12)))
+
+        _ = history.record(totalBytes: 100, on: firstDay)
+        let updatedToday = history.record(totalBytes: 200, on: try XCTUnwrap(calendar.date(byAdding: .hour, value: 3, to: firstDay)))
+        XCTAssertEqual(updatedToday.count, 1)
+        XCTAssertEqual(updatedToday.first?.totalBytes, 200, "a day has one latest total")
+
+        for offset in 1...34 {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: firstDay))
+            _ = history.record(totalBytes: Int64(offset), on: day)
+        }
+        let lastDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 34, to: firstDay))
+        let entries = history.entries(on: lastDay)
+        XCTAssertEqual(entries.count, 30)
+        XCTAssertEqual(entries.first?.totalBytes, 5, "the 30-day window starts 29 days before the latest date")
+        XCTAssertEqual(entries.last?.totalBytes, 34)
+        XCTAssertEqual(Set(entries.map(\.day)).count, 30)
+
+        let reloaded = DownloadStorageHistory(store: store).entries(on: lastDay)
+        XCTAssertEqual(reloaded, entries, "daily totals persist across library reloads")
+    }
+
+    func testStorageHistoryCSVUsesISODateAndUnlocalizedByteValues() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 2, day: 3, hour: 12)))
+        let entries = [
+            DownloadStorageHistoryEntry(day: "2025-02-02", totalBytes: 1_234_567_890),
+            DownloadStorageHistoryEntry(day: "2025-02-01", totalBytes: 42),
+        ]
+
+        let csv = DownloadStorageHistoryCSV.contents(entries: entries, currentTotalBytes: 9_007_199_254_740_993, on: date)
+
+        XCTAssertEqual(csv, "record_type,date,total_bytes\ndaily,2025-02-01,42\ndaily,2025-02-02,1234567890\ncurrent,2025-02-03,9007199254740993")
+        XCTAssertEqual(DownloadStorageHistoryCSV.fileName(on: date), "storage-history-2025-02-03.csv")
+    }
+
+    func testStorageHistoryRecordsCategoryAmountsAndDecodesLegacyTotals() throws {
+        let store = DownloadStore(root: try makeTemporaryDirectory())
+        let history = DownloadStorageHistory(store: store)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 2, day: 3, hour: 12)))
+        let usage = DownloadStorageUsage(downloadedBytes: 110, downloadedCount: 1, downloadedFormats: [],
+                                         importedBytes: 220, importedCount: 2, artworkBytes: 330, partialBytes: 440,
+                                         availableBytes: nil)
+
+        let entries = history.record(usage: usage, artworkCacheBytes: 550, on: date)
+        let entry = try XCTUnwrap(entries.first)
+        XCTAssertEqual(entry.totalBytes, 1_650)
+        XCTAssertEqual(entry.downloadedBytes, 110)
+        XCTAssertEqual(entry.importedBytes, 220)
+        XCTAssertEqual(entry.artworkBytes, 880, "includes the re-fetchable artwork cache in the artwork series")
+        XCTAssertEqual(entry.partialBytes, 440)
+        XCTAssertEqual(DownloadStorageHistory(store: store).entries(on: date).first, entry)
+
+        let legacyData = Data(#"{"day":"2025-02-02","totalBytes":42}"#.utf8)
+        let legacyEntry = try JSONDecoder().decode(DownloadStorageHistoryEntry.self, from: legacyData)
+        XCTAssertEqual(legacyEntry.totalBytes, 42)
+        XCTAssertNil(legacyEntry.downloadedBytes)
+    }
+
+    func testStorageHistorySummaryUsesOnlyCategorizedSnapshots() throws {
+        let entries = [
+            DownloadStorageHistoryEntry(day: "2025-02-01", totalBytes: 200, downloadedBytes: 100,
+                                        importedBytes: 50, artworkBytes: 25, partialBytes: 25),
+            DownloadStorageHistoryEntry(day: "2025-02-02", totalBytes: 9_999),
+            DownloadStorageHistoryEntry(day: "2025-02-03", totalBytes: 300, downloadedBytes: 220,
+                                        importedBytes: 60, artworkBytes: 10, partialBytes: 10),
+        ]
+
+        let summary = try XCTUnwrap(DownloadStorageHistorySummary.calculate(from: entries))
+
+        XCTAssertEqual(summary.totalChangeBytes, 100)
+        XCTAssertEqual(summary.totalChangePercent, 0.5, accuracy: 0.000_001)
+        XCTAssertEqual(summary.largestCategory, .downloadedAudio)
+        XCTAssertEqual(summary.largestCategoryChangeBytes, 120)
+    }
+
+    func testStorageHistorySummaryNeedsTwoCategorizedDaysAndANonzeroBaseline() {
+        let categorized = DownloadStorageHistoryEntry(day: "2025-02-01", totalBytes: 0, downloadedBytes: 0,
+                                                       importedBytes: 0, artworkBytes: 0, partialBytes: 0)
+        let latest = DownloadStorageHistoryEntry(day: "2025-02-02", totalBytes: 20, downloadedBytes: 20,
+                                                  importedBytes: 0, artworkBytes: 0, partialBytes: 0)
+        let legacy = DownloadStorageHistoryEntry(day: "2025-02-02", totalBytes: 20)
+
+        XCTAssertNil(DownloadStorageHistorySummary.calculate(from: [categorized]))
+        XCTAssertNil(DownloadStorageHistorySummary.calculate(from: [categorized, legacy]))
+        XCTAssertNil(DownloadStorageHistorySummary.calculate(from: [categorized, latest]))
+    }
+
     /// Unfinished bytes show up as partials, so the storage screen accounts for every byte.
     func testUnfinishedDownloadsAreReportedAsPartials() async throws {
         let harness = DownloadHarness(root: try makeTemporaryDirectory())
@@ -331,6 +587,65 @@ final class DownloadLibraryStorageTests: XCTestCase {
         XCTAssertEqual(deletion.freedBytes, 1_000)
         XCTAssertNil(harness.library.collections["MPREb_x"])
         XCTAssertTrue(harness.library.songs().isEmpty)
+    }
+
+    func testDeletingAlbumRechecksReferencesAndEstimatesOnlyUnreferencedFilesAndArtwork() async throws {
+        let harness = DownloadHarness(root: try makeTemporaryDirectory())
+        harness.serveYouTube(Data(repeating: 5, count: 500))
+        harness.serveArtwork()
+        let tracks = [
+            song("shared", album: "Album", thumbnail: "https://lh3.googleusercontent.com/shared=w120-h120"),
+            song("individual", album: "Album", thumbnail: "https://lh3.googleusercontent.com/individual=w120-h120"),
+            song("only", album: "Album", thumbnail: "https://lh3.googleusercontent.com/only=w120-h120")
+        ]
+        harness.manager.download(tracks, as: DownloadTarget(id: "album", title: "Album"))
+        await harness.manager.waitUntilIdle()
+
+        let staleEstimate = try XCTUnwrap(harness.library.estimatedBytesFreedByDeletingAlbum(key: "asked:album"))
+        harness.library.rememberCollection(DownloadTarget(id: "other-release", title: "Other release", playlist: true), songs: [tracks[0]])
+        harness.library.rememberIndividual(tracks[1].videoId)
+
+        let onlyRecord = try XCTUnwrap(harness.library.records["only"])
+        let onlyArtwork = try XCTUnwrap(onlyRecord.artworkPath)
+        let expectedFreed = harness.library.store.size(relativePath: onlyRecord.path)
+            + harness.library.store.size(relativePath: onlyArtwork)
+        let estimate = try XCTUnwrap(harness.library.estimatedBytesFreedByDeletingAlbum(key: "asked:album"))
+        XCTAssertGreaterThan(staleEstimate, estimate)
+        XCTAssertEqual(estimate, expectedFreed)
+
+        let deletion = try XCTUnwrap(harness.library.deleteAlbum(key: "asked:album"))
+        XCTAssertEqual(deletion.deletedFiles, 1)
+        XCTAssertEqual(deletion.freedBytes, estimate)
+        XCTAssertNil(harness.library.savedFileURL(for: "only"))
+        XCTAssertNotNil(harness.library.savedFileURL(for: "shared"))
+        XCTAssertNotNil(harness.library.savedFileURL(for: "individual"))
+        XCTAssertNil(harness.library.collections["album"])
+    }
+
+    func testDeletingTaggedAlbumIncludesItsUnusedArtworkAndKeepsIndividualDownloads() async throws {
+        let harness = DownloadHarness(root: try makeTemporaryDirectory())
+        harness.serveYouTube(Data(repeating: 6, count: 500))
+        harness.serveArtwork()
+        let albumTracks = [
+            song("remove", album: "Tagged album", thumbnail: "https://lh3.googleusercontent.com/remove=w120-h120"),
+            song("keep", album: "Tagged album", thumbnail: "https://lh3.googleusercontent.com/keep=w120-h120")
+        ]
+        harness.manager.download(albumTracks, as: DownloadTarget(id: "tagged-release", title: "Tagged album"))
+        await harness.manager.waitUntilIdle()
+        harness.library.forgetCollection("tagged-release")
+        harness.library.rememberIndividual("keep")
+
+        let removedRecord = try XCTUnwrap(harness.library.records["remove"])
+        let removedArtwork = try XCTUnwrap(removedRecord.artworkPath)
+        let estimate = try XCTUnwrap(harness.library.estimatedBytesFreedByDeletingAlbum(key: "tagged:Tagged album"))
+        XCTAssertEqual(estimate, harness.library.store.size(relativePath: removedRecord.path)
+            + harness.library.store.size(relativePath: removedArtwork))
+
+        let deletion = try XCTUnwrap(harness.library.deleteAlbum(key: "tagged:Tagged album"))
+        XCTAssertEqual(deletion.deletedFiles, 1)
+        XCTAssertEqual(deletion.freedBytes, estimate)
+        XCTAssertNil(harness.library.savedFileURL(for: "remove"))
+        XCTAssertNotNil(harness.library.savedFileURL(for: "keep"))
     }
 }
 

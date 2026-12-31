@@ -24,6 +24,7 @@ final class SettingsBackupTests: XCTestCase {
         source.audioCacheLimitBytes = 4 * 1_024 * 1_024 * 1_024
         source.themeMode = .system
         source.lyricsSources = [.genius]
+        source.downloadedAlbumSort = .sizeDesc
         source.togglePinnedPlaylist("VLPL9")
 
         let target = makeSettings(makeEphemeralDefaults())
@@ -35,6 +36,7 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(target.audioCacheLimitBytes, 4 * 1_024 * 1_024 * 1_024)
         XCTAssertEqual(target.themeMode, .system)
         XCTAssertEqual(target.lyricsSources, [.genius])
+        XCTAssertEqual(target.downloadedAlbumSort, .sizeDesc)
         XCTAssertEqual(target.pinnedPlaylists, ["VLPL9"])
     }
 
@@ -81,6 +83,8 @@ final class SettingsBackupTests: XCTestCase {
         _ = s.consumeVersionUpdate(currentVersionCode: 5)
         s.keepDiagnosticLog = false
         s.sendCrashReports = true
+        s.checkForUpdates = false
+        s.notifyWhenDownloadBatchFinishes = true
         let exported = s.exportPrefs()
         for key in AppSettings.CredentialKey.allCases {
             XCTAssertNil(exported[key.rawValue], "\(key.rawValue) must not leave the device")
@@ -88,6 +92,8 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertNil(exported["last_version_code"])
         XCTAssertNil(exported["send_crash_reports"], "a yes given on one device is not a yes on another")
         XCTAssertNil(exported["keep_diagnostic_log"], "the log file belongs to this device")
+        XCTAssertNil(exported["check_for_updates"], "update checking is a per-device choice")
+        XCTAssertNil(exported["notify_download_batch_finishes"], "notification authorization belongs to this device")
         XCTAssertEqual(exported["smb_host"], .string("h"))
         let values = exported.values.compactMap(\.stringValue)
         XCTAssertFalse(values.contains("session") || values.contains("pw") || values.contains("discord"))
@@ -108,9 +114,12 @@ final class SettingsBackupTests: XCTestCase {
         let credentials = InMemoryCredentialStore()
         let s = makeSettings(defaults, credentials)
         s.lastfmSessionKey = "session"
+        s.notifyWhenDownloadBatchFinishes = true
         _ = s.consumeVersionUpdate(currentVersionCode: 7)
-        s.importPrefs(["last_version_code": .int(1), "lastfm_session_key": .string("attacker")])
+        s.importPrefs(["last_version_code": .int(1), "lastfm_session_key": .string("attacker"),
+                       "notify_download_batch_finishes": .bool(false)])
         XCTAssertEqual(s.lastfmSessionKey, "session")
+        XCTAssertTrue(s.notifyWhenDownloadBatchFinishes, "a device's notification opt-in survives backup imports")
         XCTAssertEqual(defaults.integer(forKey: "last_version_code"), 7)
         XCTAssertNil(defaults.object(forKey: "lastfm_session_key"))
     }

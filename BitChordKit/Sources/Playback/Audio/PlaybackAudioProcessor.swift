@@ -135,6 +135,8 @@ public enum PlaybackSignalPath: Hashable, Sendable {
     /// A lossless item the DSP chain would not touch, played with no tap: the samples reach the
     /// output as decoded (bar the listener's volume and a speed other than 1×).
     case bitTransparent
+    /// The listener explicitly bypassed app DSP; any supported content plays without the app's tap.
+    case dspBypassed
     /// Dolby Atmos (E-AC-3 JOC), played with no tap and multichannel spatialization allowed. A tap
     /// sees the object mix already rendered down to PCM, which would defeat spatial rendering.
     case spatialPassthrough

@@ -2,6 +2,7 @@ import AVKit
 import BitChordCore
 import MediaPlayer
 import Canvas
+import Observation
 import Playback
 import PlaybackPolicy
 import PlaybackQueue
@@ -160,7 +161,9 @@ final class QueuePanelTests: XCTestCase {
         let rows = player.sections.user
         let move = try XCTUnwrap(QueuePanelMove.timelineMove(rows: rows.map(\.timelineIndex), offsets: [0], destination: 3))
         XCTAssertEqual(player.move(from: move.from, to: move.to), .done)
-        XCTAssertEqual(player.sections.user.map(\.song.videoId), ["q-2", "q-3", "q-1"])
+        XCTAssertEqual(player.sections.user.map(\.song.videoId), ["q-2", "q-3", "q-1"], "the live queue reflects the move immediately")
+        XCTAssertEqual(player.currentIndex, 0)
+        XCTAssertEqual(player.currentSong?.videoId, "q-now", "reordering never moves the playing song")
 
         // Remove the middle one.
         XCTAssertEqual(player.remove(at: player.sections.user[1].timelineIndex), .done)
@@ -383,11 +386,102 @@ final class AudioOutputPickerTests: XCTestCase {
 /// altered.
 @MainActor
 final class AudioPipelineDialogTests: XCTestCase {
-    private func lossless() -> NerdStats.Snapshot? {
+    private func lossless(rate: Int = 44_100) -> NerdStats.Snapshot? {
         PlayerNerdStatsText.snapshot(
-            stats: PlaybackStats(itemID: "i", codec: "flac", sampleRateHz: 44_100, channels: 2, bitDepth: 16),
+            stats: PlaybackStats(itemID: "i", codec: "flac", sampleRateHz: rate, channels: 2, bitDepth: 16),
             stream: nil, itemID: "i"
         )
+    }
+
+    @MainActor
+    @Observable
+    final class LivePipelineFacts {
+        var stats: NerdStats.Snapshot?
+
+        init(stats: NerdStats.Snapshot?) {
+            self.stats = stats
+        }
+
+        var pipeline: AudioPipeline {
+            AudioPipeline.build(stats: stats, output: AudioOutputStatus.shared.current, dsp: AudioPipeline.DSPSettings())
+        }
+    }
+
+    func testTheOpenSheetTracksTrackAndRenderRateChangesAndRouteConversion() async {
+        await enableAccessibilityTree()
+        let status = AudioOutputStatus.shared
+        status.reset()
+        defer { status.reset() }
+        status.publishRoute(
+            ports: [.init(type: .usbAudio, name: "USB DAC", uid: "usb-dac", channelCount: 2)],
+            hardwareSampleRateHz: 96_000,
+            outputChannels: 2
+        )
+        status.publishRender(sampleRateHz: 44_100)
+        let facts = LivePipelineFacts(stats: lossless())
+        let host = hostAndLayOut(
+            AudioPipelineSheet(makePipeline: { facts.pipeline }, isPlaying: false).background(Color.black)
+        )
+        defer { host.view.window?.isHidden = true }
+
+        await waitUntil("the initial source, render and hardware rates are visible") {
+            let labels = host.view.renderedLabels
+            return labels.contains { $0.contains("44100 Hz") }
+                && labels.contains { $0.contains("96000 Hz") }
+                && labels.contains { $0.contains("44.1 → 96 kHz") }
+        }
+
+        facts.stats = lossless(rate: 88_200)
+        status.publishRender(sampleRateHz: 88_200)
+        await waitUntil("the open sheet shows the new track and render rate") {
+            let labels = host.view.renderedLabels
+            return labels.contains { $0.contains("88200 Hz") }
+                && labels.contains { $0.contains("88.2 → 96 kHz") }
+                && !labels.contains { $0.contains("44.1 → 96 kHz") }
+        }
+
+        status.publishRoute(
+            ports: [.init(type: .headphones, name: "Wired Headphones", uid: "wired", channelCount: 2)],
+            hardwareSampleRateHz: 44_100,
+            outputChannels: 2
+        )
+        await waitUntil("the open sheet shows the new route and conversion") {
+            let labels = host.view.renderedLabels
+            return labels.contains { $0.contains("WIRED") }
+                && labels.contains { $0.contains("88.2 → 44.1 kHz") }
+                && !labels.contains { $0.contains("88.2 → 96 kHz") }
+        }
+    }
+
+    func testTheAudioOutputSummaryTracksRouteChangesWhileOpen() async {
+        await enableAccessibilityTree()
+        let status = AudioOutputStatus.shared
+        status.reset()
+        defer { status.reset() }
+        status.publishRoute(
+            ports: [.init(type: .builtInSpeaker, name: "Speaker", uid: "speaker", channelCount: 2)],
+            hardwareSampleRateHz: 44_100,
+            outputChannels: 2
+        )
+        let host = hostAndLayOut(
+            AudioOutputSheet(accountName: nil, makePipeline: {
+                AudioPipeline.build(stats: nil, output: status.current, dsp: AudioPipeline.DSPSettings())
+            })
+            .background(Color.black)
+        )
+        defer { host.view.window?.isHidden = true }
+
+        await waitUntil("the initial output rate is visible") {
+            host.view.renderedLabels.contains { $0.contains("44.1 kHz · 2 ch") }
+        }
+        status.publishRoute(
+            ports: [.init(type: .usbAudio, name: "USB DAC", uid: "usb-dac", channelCount: 2)],
+            hardwareSampleRateHz: 96_000,
+            outputChannels: 2
+        )
+        await waitUntil("the output summary follows the new route rate") {
+            host.view.renderedLabels.contains { $0.contains("96 kHz · 2 ch") }
+        }
     }
 
     func testWithTheEqualizerOnTheSignalReadsAsAltered() {

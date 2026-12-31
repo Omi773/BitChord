@@ -30,6 +30,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.automixPerformanceMode, .balanced)
         XCTAssertFalse(s.skipSilence)
         XCTAssertTrue(s.loudnessNormalization)
+        XCTAssertFalse(s.bitPerfectPlayback)
         XCTAssertTrue(s.dolbyAtmos)
         XCTAssertFalse(s.spatialAudio)
         XCTAssertEqual(s.playbackSpeed, 1.0)
@@ -51,6 +52,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.equalizerBands, Array(repeating: 0, count: 7))
         XCTAssertEqual(s.themeMode, .dark)
         XCTAssertFalse(s.showNerdStats)
+        XCTAssertTrue(s.checkForUpdates)
         XCTAssertTrue(s.keepDiagnosticLog, "the log is on until the owner turns it off")
         XCTAssertFalse(s.reduceAnimation)
         XCTAssertFalse(s.reduceDynamicBlur)
@@ -75,12 +77,14 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(s.replayGenres)
         XCTAssertEqual(s.localMusicSort, .titleAsc)
         XCTAssertEqual(s.downloadedMusicSort, .titleAsc)
+        XCTAssertEqual(s.downloadedAlbumSort, .defaultOrder)
         XCTAssertEqual(s.localMusicViewType, .list)
         XCTAssertEqual(s.downloadedMusicViewType, .list)
         XCTAssertEqual(s.homeRecentsViewType, .list)
         XCTAssertEqual(s.librarySort, .default)
         XCTAssertTrue(s.detailSongSorts.isEmpty)
         XCTAssertTrue(s.pinnedPlaylists.isEmpty)
+        XCTAssertEqual(s.libraryCategories, "playlists,artists,albums,songs,!downloaded")
         XCTAssertFalse(s.isWebDAVConfigured)
         XCTAssertFalse(s.isSMBConfigured)
         XCTAssertFalse(s.lastfmEnabled)
@@ -127,6 +131,7 @@ final class AppSettingsTests: XCTestCase {
         s.automixPerformanceMode = .performance
         s.skipSilence = true
         s.loudnessNormalization = false
+        s.bitPerfectPlayback = true
         s.dolbyAtmos = false
         s.spatialAudio = true
         s.playbackSpeed = 1.5
@@ -148,6 +153,7 @@ final class AppSettingsTests: XCTestCase {
         s.equalizerBands = [6, 4, 1.5, 0, 0, 0, 0]
         s.themeMode = .light
         s.showNerdStats = true
+        s.checkForUpdates = false
         s.reduceAnimation = true
         s.reduceDynamicBlur = true
         s.hideVolumeBar = true
@@ -171,12 +177,14 @@ final class AppSettingsTests: XCTestCase {
         s.replayGenres = false
         s.localMusicSort = .dateAdded
         s.downloadedMusicSort = .titleDesc
+        s.downloadedAlbumSort = .sizeAsc
         s.localMusicViewType = .grid
         s.downloadedMusicViewType = .grid
         s.homeRecentsViewType = .grid
-        s.librarySort = .titleAsc
+        s.librarySort = .dateAdded
         s.setDetailSongSort(.dateAddedDesc, for: "VLPL1")
         s.togglePinnedPlaylist("VLPL1")
+        s.libraryCategories = "songs,albums,!artists,playlists,!downloaded"
         s.configureWebDAV(url: "https://dav.example.com/music", username: "me", password: "pw")
         s.configureSMB(host: "nas.local", share: "music", basePath: "flac", username: "me", password: "pw2")
         s.lastfmEnabled = true
@@ -221,6 +229,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(r.automixPerformanceMode, .performance)
         XCTAssertTrue(r.skipSilence)
         XCTAssertFalse(r.loudnessNormalization)
+        XCTAssertTrue(r.bitPerfectPlayback)
         XCTAssertFalse(r.dolbyAtmos)
         XCTAssertTrue(r.spatialAudio)
         XCTAssertEqual(r.playbackSpeed, 1.5)
@@ -242,6 +251,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(r.equalizerBands, [6, 4, 1.5, 0, 0, 0, 0])
         XCTAssertEqual(r.themeMode, .light)
         XCTAssertTrue(r.showNerdStats)
+        XCTAssertFalse(r.checkForUpdates)
         XCTAssertTrue(r.reduceAnimation)
         XCTAssertTrue(r.reduceDynamicBlur)
         XCTAssertTrue(r.hideVolumeBar)
@@ -266,13 +276,15 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(r.replayGenres)
         XCTAssertEqual(r.localMusicSort, .dateAdded)
         XCTAssertEqual(r.downloadedMusicSort, .titleDesc)
+        XCTAssertEqual(r.downloadedAlbumSort, .sizeAsc)
         XCTAssertEqual(r.localMusicViewType, .grid)
         XCTAssertEqual(r.downloadedMusicViewType, .grid)
         XCTAssertEqual(r.homeRecentsViewType, .grid)
-        XCTAssertEqual(r.librarySort, .titleAsc)
+        XCTAssertEqual(r.librarySort, .dateAdded)
         XCTAssertEqual(r.detailSongSort(for: "VLPL1"), .dateAddedDesc)
         XCTAssertEqual(r.detailSongSort(for: "never-touched"), .default)
         XCTAssertEqual(r.pinnedPlaylists, ["VLPL1"])
+        XCTAssertEqual(r.libraryCategories, "songs,albums,!artists,playlists,!downloaded")
         XCTAssertEqual(r.webdavUrl, "https://dav.example.com/music")
         XCTAssertEqual(r.webdavUsername, "me")
         XCTAssertEqual(r.webdavPassword, "pw")
@@ -319,10 +331,12 @@ final class AppSettingsTests: XCTestCase {
         let s = makeSettings()
         s.audioQualityCellular = .medium
         s.repeatMode = .one
+        s.checkForUpdates = false
         s.equalizerBands = [1, 2, 3, 4, 5, 6, 7]
         s.lyricsSourceOrder = LyricsSource.allCases
         XCTAssertEqual(defaults.string(forKey: "audio_quality_cellular"), "MEDIUM")
         XCTAssertEqual(defaults.integer(forKey: "repeat_mode"), 1)
+        XCTAssertEqual(defaults.object(forKey: "check_for_updates") as? NSNumber, NSNumber(value: false))
         XCTAssertEqual(defaults.string(forKey: "equalizer_bands"), "1.0,2.0,3.0,4.0,5.0,6.0,7.0")
         XCTAssertEqual(defaults.string(forKey: "lyrics_source_order")?.hasPrefix("LRC_RED,BINI_LYRICS,"), true)
     }
@@ -646,5 +660,15 @@ final class AppSettingsTests: XCTestCase {
         }
         s.crossfadeSeconds = 4
         wait(for: [changed], timeout: 1)
+    }
+
+    func testDownloadBatchNotificationOptInDefaultsOffAndPersists() {
+        let settings = makeSettings()
+        XCTAssertFalse(settings.notifyWhenDownloadBatchFinishes)
+
+        settings.notifyWhenDownloadBatchFinishes = true
+
+        XCTAssertTrue(makeSettings().notifyWhenDownloadBatchFinishes)
+        XCTAssertEqual(defaults.object(forKey: "notify_download_batch_finishes") as? Bool, true)
     }
 }

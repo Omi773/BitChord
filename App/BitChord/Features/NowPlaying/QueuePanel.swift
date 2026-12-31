@@ -6,10 +6,10 @@ import SwiftUI
 ///
 /// What's playing, then each section in running order — what the listener queued ("Next in
 /// queue", with Clear), the album or playlist ("Next from …"), and AutoPlay's suggestions under
-/// their own heading. Tap a row to jump to it, drag it by its handle to reorder it within its own
-/// section — a drag never leaves its section, and the playing row doesn't move — tap its ✕ to
-/// remove it. (Android drew the lifted row itself over a LazyColumn; a List's own reordering is
-/// the native equivalent, and it is started from the same handle.) While a Listen Together host holds the controls the queue
+/// their own heading. Tap a row to jump to it, drag its native reorder handle to move it within its
+/// own section — a drag never leaves its section, and the playing row doesn't move — tap its ✕ to
+/// remove it. (Android drew the lifted row itself over a LazyColumn; a List's own reordering is the
+/// native equivalent.) While a Listen Together host holds the controls the queue
 /// is there to be looked at, not worked.
 ///
 /// Drawn in white over the player's backdrop, and scrolls back to the top on a track change.
@@ -45,7 +45,7 @@ struct QueuePanel: View {
                                 .padding(.bottom, 6)
                                 .queueHeadingRow()
                             ForEach(sections.history) { row in
-                                QueueRowView(row: row, isCurrent: false, locked: locked, draggable: false,
+                                QueueRowView(row: row, isCurrent: false, locked: locked,
                                              onJump: { jump(row) }, onRemove: { remove(row) })
                                     .moveDisabled(true)
                             }
@@ -91,6 +91,9 @@ struct QueuePanel: View {
                     }
                 }
                 .listStyle(.plain)
+                // List reordering controls only work in edit mode; keep them visible beside the
+                // upcoming rows so dragging needs no separate mode or change to row taps.
+                .environment(\.editMode, .constant(.active))
                 .scrollContentBackground(.hidden)
                 // Rows size themselves (a track row is 56pt tall, a heading shorter), as
                 // LazyColumn items do.
@@ -185,22 +188,11 @@ private struct QueueRowView: View {
     let row: QueueRow
     let isCurrent: Bool
     let locked: Bool
-    var draggable: Bool = true
     let onJump: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            if !isCurrent && !locked && draggable {
-                // The handle says the row can be moved; the List's reorder drag starts on a
-                // long press anywhere on the row, the handle included.
-                Image(systemName: "line.3.horizontal")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.4))
-                    .frame(width: 20)
-                    .padding(.leading, -4)
-                    .accessibilityHidden(true)
-            }
             // Clipped to its 44pt square as Android's AsyncImage is: ArtworkImage lays out at the
             // filled image's own aspect ratio, so wide (video) art otherwise spills over the title.
             ArtworkImage(song: row.song, pixels: ArtworkSize.row, cornerRadius: 6)

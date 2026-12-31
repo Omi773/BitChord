@@ -311,13 +311,6 @@ final class SpotifyImportTests: XCTestCase {
         XCTAssertEqual(landed.count, 120)
     }
 
-    // MARK: The Playlists shelf
-
-    /// Android 400ca7031: the creation cards lead an empty shelf and follow the playlists.
-    func testCreationCardsLeadAnEmptyShelfAndTrailPlaylists() {
-        XCTAssertEqual(PlaylistShelfCards.placement(in: HomeShelf(title: "Playlists", items: [])), .leading)
-        XCTAssertEqual(PlaylistShelfCards.placement(in: HomeShelf(title: "Playlists", items: [CollectionsFixtures.card("VLPL1", "Mine")])), .trailing)
-    }
 }
 
 private struct YouTubeRefused: Error {}

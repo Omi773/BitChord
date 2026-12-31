@@ -13,6 +13,7 @@ struct BitChordWidgetBundle: WidgetBundle {
         NowPlayingPillWidget()
         NowPlayingLargeWidget()
         NowPlayingLockScreenWidget()
+        DownloadProgressLiveActivity()
     }
 }
 

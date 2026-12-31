@@ -115,6 +115,24 @@ final class DownloadSessionIndicatorTests: XCTestCase {
         session.clear()
         XCTAssertTrue(session.state.items.isEmpty)
     }
+
+    func testReorderingQueuedRowsKeepsOtherRowsAndProgressFixed() {
+        for id in ["done", "first", "running", "second", "failed", "third"] { session.queued(song(id)) }
+        session.done("done")
+        session.running("running", fraction: 0.4)
+        session.failed("failed", reason: "Network error")
+
+        session.reorderQueued(["third", "second", "first"])
+
+        let items = session.state.items.sorted { $0.sequence < $1.sequence }
+        XCTAssertEqual(items.map(\.videoId), ["done", "third", "running", "second", "failed", "first"])
+        XCTAssertEqual(session.item("done")?.progress, .done)
+        XCTAssertEqual(session.item("running")?.progress, .running(fraction: 0.4))
+        XCTAssertEqual(session.item("failed")?.progress, .failed(reason: "Network error"))
+        XCTAssertEqual(session.item("first")?.progress, .queued)
+        XCTAssertEqual(session.item("second")?.progress, .queued)
+        XCTAssertEqual(session.item("third")?.progress, .queued)
+    }
 }
 
 /// Ports DownloadSessionTest's second half: what release a batch was, and the On Device shelf.

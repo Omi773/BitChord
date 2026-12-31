@@ -128,6 +128,9 @@ final class AppModel {
     /// Downloads: a background URLSession plus the library in Application Support. Created on
     /// first use, and at the latest shortly after launch (``start()``), before iOS can ask about
     /// finished background transfers.
+    @ObservationIgnored private(set) lazy var downloadProgressActivity = DownloadProgressActivityController()
+    @ObservationIgnored private(set) lazy var downloadBatchNotifications = DownloadBatchNotificationController(settings: settings)
+
     @ObservationIgnored private(set) lazy var downloads: DownloadManager = {
         let resolver = streamResolver
         let manager = DownloadManager.live(
@@ -140,12 +143,17 @@ final class AppModel {
         )
         // An add-on's DASH stream arrives as a converted playlist on this device (`bitchord-hls://`).
         manager.localPlaylist = { SourceManifestFiles.standard.playlistText(for: $0) }
+        if launch.integratesWithSystem && !launch.isUITest {
+            downloadProgressActivity.observe(manager.session)
+            downloadBatchNotifications.observe(manager.session)
+        }
         return manager
     }()
 
     /// What is saved on this device (downloads and Files imports). Opened on first use: the
     /// first track that needs to know whether it is saved.
-    @ObservationIgnored private(set) lazy var downloadLibrary = DownloadLibrary.live()
+    @ObservationIgnored private(set) lazy var downloadLibrary = downloadLibraryOverride ?? DownloadLibrary.live()
+    @ObservationIgnored private let downloadLibraryOverride: DownloadLibrary?
 
     /// Artist pictures, pages and genres, kept on this device. Loaded at launch (`start()`).
     @ObservationIgnored private(set) lazy var replayFacts = ReplayArtistFacts.standard(
@@ -243,7 +251,8 @@ final class AppModel {
         innerTube: InnerTubeClient,
         audioCache: AudioStreamCache?,
         launch: AppLaunchOptions,
-        lastPlayed: LastPlayedStore = .standard()
+        lastPlayed: LastPlayedStore = .standard(),
+        downloadLibrary: DownloadLibrary? = nil
     ) {
         self.settings = settings
         self.likeState = likeState
@@ -252,6 +261,7 @@ final class AppModel {
         self.innerTube = innerTube
         self.audioCache = audioCache
         self.launch = launch
+        downloadLibraryOverride = downloadLibrary
         palettes = .shared
         router = AppRouter()
 
@@ -446,6 +456,9 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        if launch.integratesWithSystem && !launch.isUITest {
+            Task { [weak self] in await self?.recordStorageSnapshot() }
+        }
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
         if let audioCache { _ = audioCache.followLimit(of: settings) }
@@ -522,6 +535,18 @@ final class AppModel {
         }
     }
 
+    /// Record current on-device storage and category amounts; a later activation updates today's snapshot.
+    private func recordStorageSnapshot() async {
+        let library = downloadLibrary
+        async let measuredUsage = library.storageUsageAsync()
+        async let cachedArtwork = Task.detached(priority: .utility) {
+            ArtworkImageCache.shared.diskUsage()
+        }.value
+        let usage = await measuredUsage
+        let artworkCacheBytes = await cachedArtwork
+        DownloadStorageHistory(store: library.store).record(usage: usage, artworkCacheBytes: artworkCacheBytes)
+    }
+
     /// The app went to the background: write the restart snapshot now.
     func didEnterBackground() {
         player.flushPersistence()
@@ -529,7 +554,11 @@ final class AppModel {
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         isInForeground = phase != .background
+        downloadBatchNotifications.setBackgrounded(phase == .background)
         if phase == .active {
+            if launch.integratesWithSystem && !launch.isUITest {
+                Task { [weak self] in await self?.recordStorageSnapshot() }
+            }
             // Activation diagnostics. One cheap line per activation so a user's pasted log can answer:
             // which build, which kind of in-app page was on top (for example the sign-in web view),
             // whether the app published anything to the system, and where the audio is

@@ -19,17 +19,19 @@ struct DownloadManagerSheet: View {
                             waitingForWiFi: context.service.isWaitingForWiFi,
                             onCancel: { context.service.cancelDownload($0) },
                             onRetry: { context.service.retryDownload($0) },
+                            onReorderPending: { context.service.reorderPendingDownloads($0) },
                             onClose: { dismiss() })
             .onDisappear { context.service.session.markSeen() }
     }
 }
 
-/// The sheet's body, over a session and the two row actions (so it can be drawn in tests).
+/// The sheet's body, over a session and its row actions (so it can be drawn in tests).
 struct DownloadManagerList: View {
     let session: DownloadSession
     var waitingForWiFi = false
     let onCancel: (String) -> Void
     let onRetry: (String) -> Void
+    var onReorderPending: ([String]) -> Void = { _ in }
     let onClose: () -> Void
 
     var body: some View {
@@ -52,10 +54,7 @@ struct DownloadManagerList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(items) { item in
-                        DownloadManagerRow(item: item,
-                                           waitingForWiFi: waitingForWiFi,
-                                           onCancel: { onCancel(item.videoId) },
-                                           onRetry: { onRetry(item.videoId) })
+                        managerRow(item, among: items)
                     }
                 }
                 .padding(.bottom, 24)
@@ -65,6 +64,41 @@ struct DownloadManagerList: View {
         .presentationDragIndicator(.visible)
         .environment(\.layoutDirection, LanguageBundle.layoutDirection)
         .accessibilityIdentifier("sheet.downloadManager")
+    }
+
+    @ViewBuilder
+    private func managerRow(_ item: DownloadSession.Item, among items: [DownloadSession.Item]) -> some View {
+        let pendingIDs = items.filter { $0.progress == .queued }.map(\.videoId)
+        let row = DownloadManagerRow(item: item,
+                                     waitingForWiFi: waitingForWiFi,
+                                     canReorder: pendingIDs.count > 1 && item.progress == .queued,
+                                     onCancel: { onCancel(item.videoId) },
+                                     onRetry: { onRetry(item.videoId) })
+        if pendingIDs.count > 1, item.progress == .queued {
+            row
+                .draggable(item.videoId)
+                .dropDestination(for: String.self) { draggedIDs, _ in
+                    guard let sourceID = draggedIDs.first, pendingIDs.contains(sourceID) else { return false }
+                    let reordered = Self.reorderedPendingIDs(pendingIDs, moving: sourceID, onto: item.videoId)
+                    guard reordered != pendingIDs else { return true }
+                    onReorderPending(reordered)
+                    return true
+                }
+        } else {
+            row
+        }
+    }
+
+    static func reorderedPendingIDs(_ ids: [String], moving sourceID: String, onto targetID: String) -> [String] {
+        guard sourceID != targetID,
+              let sourceIndex = ids.firstIndex(of: sourceID),
+              let targetIndex = ids.firstIndex(of: targetID) else { return ids }
+        var reordered = ids
+        reordered.remove(at: sourceIndex)
+        let targetIndexAfterRemoval = reordered.firstIndex(of: targetID) ?? targetIndex
+        let insertionIndex = sourceIndex < targetIndex ? targetIndexAfterRemoval + 1 : targetIndexAfterRemoval
+        reordered.insert(sourceID, at: insertionIndex)
+        return reordered
     }
 
     private func header(_ state: DownloadSession.State, items: [DownloadSession.Item]) -> some View {
@@ -79,19 +113,30 @@ struct DownloadManagerList: View {
                     .accessibilityIdentifier("downloadManager.summary")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if state.busy {
-                Button(L10n.cancelAll) {
-                    // Only what is still going. Cancelling a finished row would drop it from the
-                    // list, which is the one thing this sheet exists to still be showing.
-                    items.filter { !$0.progress.settled }.forEach { onCancel($0.videoId) }
+            VStack(alignment: .trailing, spacing: 6) {
+                if state.failed > 0 {
+                    Button(DownloadsText.retryFailed) {
+                        items.filter {
+                            if case .failed = $0.progress { return true }
+                            return false
+                        }.forEach { onRetry($0.videoId) }
+                    }
+                    .accessibilityIdentifier("downloadManager.retryFailed")
                 }
-                .accessibilityIdentifier("downloadManager.cancelAll")
-            } else {
-                Button(L10n.clear) {
-                    session.clear()
-                    onClose()
+                if state.busy {
+                    Button(L10n.cancelAll) {
+                        // Only what is still going. Cancelling a finished row would drop it from the
+                        // list, which is the one thing this sheet exists to still be showing.
+                        items.filter { !$0.progress.settled }.forEach { onCancel($0.videoId) }
+                    }
+                    .accessibilityIdentifier("downloadManager.cancelAll")
+                } else {
+                    Button(L10n.clear) {
+                        session.clear()
+                        onClose()
+                    }
+                    .accessibilityIdentifier("downloadManager.clear")
                 }
-                .accessibilityIdentifier("downloadManager.clear")
             }
         }
         .font(.body.weight(.semibold))
@@ -135,6 +180,7 @@ struct DownloadManagerRow: View {
     /// The queue is holding for Wi-Fi: the queued row says so instead of a "Queued" that reads as
     /// a stuck queue.
     var waitingForWiFi = false
+    var canReorder = false
     let onCancel: () -> Void
     let onRetry: () -> Void
 
@@ -170,6 +216,12 @@ struct DownloadManagerRow: View {
                     .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if canReorder {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
             action
         }
         .padding(.horizontal, 20)

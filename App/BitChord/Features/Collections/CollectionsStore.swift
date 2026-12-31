@@ -19,6 +19,20 @@ struct PlaylistAddSummary: Equatable {
     var failed = 0
 }
 
+struct CollectionsPageMenuContext {
+    let browseId: String
+    let songs: [Song]
+    let queueSongs: [Song]
+    let downloadAlbumKey: String?
+
+    init(browseId: String, songs: [Song], queueSongs: [Song]? = nil, downloadAlbumKey: String? = nil) {
+        self.browseId = browseId
+        self.songs = songs
+        self.queueSongs = queueSongs ?? songs
+        self.downloadAlbumKey = downloadAlbumKey
+    }
+}
+
 @MainActor
 @Observable
 final class CollectionsStore {
@@ -892,7 +906,7 @@ final class CollectionsStore {
     /// would navigate to has the rows already, and leaves off Play, Shuffle and Open — the buttons
     /// beside the one that opened it (BrowseTarget's `fromCard = false`). Set just before the page
     /// presents the sheet; a card's long-press never sets it.
-    @ObservationIgnored var pageMenuContext: (browseId: String, songs: [Song])?
+    @ObservationIgnored var pageMenuContext: CollectionsPageMenuContext?
 
     /// Hands `action` the release's whole track list (MainActivity's `withBrowseSongs`): the rows
     /// already in hand, or the full listing fetched for a card whose page was never opened. Album

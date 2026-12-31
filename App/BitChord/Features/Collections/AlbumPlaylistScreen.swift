@@ -25,6 +25,7 @@ struct AlbumPlaylistScreen: View {
     @State private var opened = false
     @State private var searching = false
     @State private var query = ""
+    @State private var downloadedOnly = false
     /// Whether the header's title has gone under the bar, read only by ``DetailBar``.
     @State private var bar = DetailBarState()
     @State private var trackList = ViewMemo<DetailTrackList.Input, DetailTrackList>()
@@ -80,21 +81,24 @@ struct AlbumPlaylistScreen: View {
     @ViewBuilder
     private func content(page: DetailPage, palette: ArtworkPalette, size: CGSize, topInset: CGFloat, bottomInset: CGFloat) -> some View {
         let artHeight = detailArtHeight(size: size, topInset: topInset, isArtist: false)
-        let tracks = trackList.value(for: DetailTrackList.Input(songs: page.songs.value ?? [], suggested: page.suggestedSongs,
-                                                                sort: settings.detailSongSort(for: browseId), query: query),
+        let pageSongs = page.songs.value ?? []
+        let downloadedIDs = Set(model.downloadLibrary.saved.keys).intersection(pageSongs.map(\.videoId))
+        let tracks = trackList.value(for: DetailTrackList.Input(songs: pageSongs, suggested: page.suggestedSongs,
+                                                                sort: settings.detailSongSort(for: browseId), query: query,
+                                                                downloadedOnly: downloadedOnly, downloadedIDs: downloadedIDs),
                                      DetailTrackList.init)
         let suggested = tracks.suggested
-        // Every row qualifies on a page that is itself a reading of this device, where the badge
-        // would say nothing.
-        let downloadedTint: Color? = LocalBrowseID.isLocal(browseId) ? nil : palette.accentColor
+        let downloadedTint: Color? = palette.accentColor
 
         ScrollViewReader { reader in
             ScrollView {
+                TabBarScrollOffsetReader()
                 // The header sits outside the lazy stack: it reports how far the page has scrolled,
                 // and a lazy stack drops it once it is out of sight — which put the bar's title
                 // back to hidden just as the header's own title had gone under it.
                 VStack(spacing: 0) {
-                header(page: page, palette: palette, artHeight: artHeight, wide: size.width > artHeight, songs: tracks.sorted, playtime: tracks.playtime)
+                header(page: page, palette: palette, artHeight: artHeight, wide: size.width > artHeight,
+                       songs: tracks.sorted, actionSongs: downloadedOnly ? tracks.rows : tracks.sorted, playtime: tracks.playtime)
                     .id("header")
                 LazyVStack(spacing: 0) {
                     if searching {
@@ -124,6 +128,7 @@ struct AlbumPlaylistScreen: View {
                 }
                 .padding(.bottom, detailBottomInset(bottomInset: bottomInset, isPlaying: player.currentSong != nil))
             }
+            .minimizesTabBarOnScroll()
             .ignoresSafeArea(edges: .top)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: searching) { _, isSearching in
@@ -142,7 +147,7 @@ struct AlbumPlaylistScreen: View {
     }
 
     private func header(page: DetailPage, palette: ArtworkPalette, artHeight: CGFloat, wide: Bool, songs: [Song],
-                        playtime: String?) -> some View {
+                        actionSongs: [Song], playtime: String?) -> some View {
         let lines = DetailText.headerLines(subtitle: page.subtitle, type: page.type, trackCount: songs.count,
                                            playtime: playtime)
         // A browse card's subtitle sometimes omits the artist; the tracks know who it is.
@@ -176,8 +181,8 @@ struct AlbumPlaylistScreen: View {
                         .lineLimit(1)
                         .padding(.top, 5)
                 }
-                if !songs.isEmpty {
-                    actionRow(page: page, songs: songs)
+                if !actionSongs.isEmpty {
+                    actionRow(page: page, songs: actionSongs, allSongs: songs)
                         .padding(.top, 14)
                 }
             }
@@ -206,7 +211,7 @@ struct AlbumPlaylistScreen: View {
 
     /// Every release action is a circle; five of them come down a size so the row stays inside the
     /// header's gutter.
-    private func actionRow(page: DetailPage, songs: [Song]) -> some View {
+    private func actionRow(page: DetailPage, songs: [Song], allSongs: [Song]) -> some View {
         let library = store.service.isSignedIn ? page.library : nil
         let circles = (library == nil ? 0 : 1) + 3
         let full = circles >= 4
@@ -231,7 +236,7 @@ struct AlbumPlaylistScreen: View {
                 if searching { closeSearch() } else { searching = true }
             }
             CircleIconButton(symbol: AppSymbol.more, label: L10n.more, size: size, identifier: "detail.more") {
-                openPageMenu(page: page, songs: songs)
+                openPageMenu(page: page, songs: allSongs, queueSongs: songs)
             }
         }
         .frame(maxWidth: .infinity)
@@ -249,6 +254,9 @@ struct AlbumPlaylistScreen: View {
             let matching = store.isMatchingSpotifyPage(browseId)
             // Every row on an album carries the same sleeve, so an album numbers its rows instead.
             let numbered = page.type == .album
+            if page.type == .album || page.type == .playlist {
+                downloadedFilterButton(palette: palette)
+            }
             if queue.isEmpty && !all.isEmpty {
                 MessageState(message: L10n.nothingMatches(query), textColor: palette.onBackgroundVariantColor)
             }
@@ -275,6 +283,33 @@ struct AlbumPlaylistScreen: View {
                 if position < queue.count - 1 { RowDivider(color: palette.dividerColor) }
             }
         }
+    }
+
+    private func downloadedFilterButton(palette: ArtworkPalette) -> some View {
+        Button {
+            Haptics.shared.play(downloadedOnly ? .toggleOff : .toggleOn)
+            withAnimation(.easeInOut(duration: 0.2)) { downloadedOnly.toggle() }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: downloadedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 14, weight: .semibold))
+                Text(downloadedOnly ? "Downloaded Only" : "All Tracks")
+                    .font(CollectionsType.label)
+            }
+            .foregroundStyle(downloadedOnly ? palette.accentColor : palette.onBackgroundVariantColor)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(downloadedOnly ? "Downloaded Only" : "All Tracks")
+        .accessibilityValue(downloadedOnly ? "On" : "Off")
+        .accessibilityAddTraits(downloadedOnly ? .isSelected : [])
+        .accessibilityIdentifier("detail.downloadedFilter")
+        .padding(.horizontal, CollectionsMetrics.gutter)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Canvas
@@ -341,9 +376,13 @@ struct AlbumPlaylistScreen: View {
         model.router.present(.songActions(withAlbum(song, page: page)))
     }
 
-    private func openPageMenu(page: DetailPage, songs: [Song]) {
+    private func openPageMenu(page: DetailPage, songs: [Song], queueSongs: [Song]) {
         // A Spotify page's rows with no YouTube Music song can't be queued or downloaded.
-        store.pageMenuContext = (browseId, songs.playable.map { withAlbum($0, page: page) })
+        store.pageMenuContext = CollectionsPageMenuContext(
+            browseId: browseId,
+            songs: songs.playable.map { withAlbum($0, page: page) },
+            queueSongs: queueSongs.playable.map { withAlbum($0, page: page) }
+        )
         model.router.present(.browseActions(BrowseItem(browseId: browseId, title: page.title, subtitle: page.subtitle,
                                                        thumbnailUrl: page.thumbnailUrl, type: page.type)))
     }

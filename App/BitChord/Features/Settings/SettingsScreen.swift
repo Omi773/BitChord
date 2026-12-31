@@ -21,6 +21,7 @@ struct SettingsScreen: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AppRouter.self) private var router
     @Environment(PlayerController.self) private var player
+    @State private var updateNotice = AppUpdateNotice.shared
 
     @State private var query = ""
     @State private var metered: Bool?
@@ -30,6 +31,8 @@ struct SettingsScreen: View {
     @State private var pickingDirectSourceStream = false
     @State private var pickingLanguage = false
     @State private var openingSpotifyCanvas = false
+    @State private var isCheckingForUpdates = false
+    @State private var manualUpdateResult: AppUpdateCheckResult?
     // What the last export or import did, shown on the row that did it rather than as a toast: a
     // backup is the one action here whose outcome nobody can check by looking at the app
     // afterwards. Held per direction, or an import's result reports itself under "Export".
@@ -223,6 +226,16 @@ struct SettingsScreen: View {
             SettingsSubToggleRow(title: L10n.downloadWifiOnly,
                                  badge: settings.wifiOnlyDownloads && metered == true ? L10n.blocking : nil,
                                  isOn: $settings.wifiOnlyDownloads)
+        case .downloadBatchNotifications:
+            SettingsToggleRow(symbol: "bell.badge", title: L10n.tr("download_batch_notifications"),
+                              subtitle: L10n.tr("download_batch_notifications_subtitle"),
+                              isOn: Binding(get: { settings.notifyWhenDownloadBatchFinishes }, set: { enabled in
+                                  if enabled {
+                                      Task { await app.downloadBatchNotifications.enable() }
+                                  } else {
+                                      settings.notifyWhenDownloadBatchFinishes = false
+                                  }
+                              }))
 
         case .preferMusicOnly:
             SettingsToggleRow(symbol: "play.rectangle", title: L10n.preferMusicOnly,
@@ -230,6 +243,9 @@ struct SettingsScreen: View {
         case .loudnessNormalization:
             SettingsToggleRow(symbol: "speaker.wave.2.fill", title: L10n.loudnessNormalization,
                               subtitle: L10n.loudnessNormalizationSubtitle, isOn: $settings.loudnessNormalization)
+        case .bitPerfectPlayback:
+            SettingsToggleRow(symbol: "waveform.path", title: L10n.tr("bit_perfect_playback"),
+                              subtitle: L10n.tr("bit_perfect_playback_subtitle"), isOn: $settings.bitPerfectPlayback)
         case .crossfade:
             SettingsSliderRow(symbol: "water.waves", title: L10n.crossfade, subtitle: L10n.crossfadeSubtitle,
                               value: settings.crossfadeSeconds == 0 ? L10n.off : L10n.secondsShort(settings.crossfadeSeconds),
@@ -329,6 +345,11 @@ struct SettingsScreen: View {
                 router.present(.translationLanguage)
             }
 
+        case .storageBreakdown:
+            SettingsRow(symbol: "internaldrive", title: L10n.tr("storage_breakdown"),
+                        subtitle: L10n.tr("storage_breakdown_subtitle")) {
+                router.open(.storage)
+            }
         case .songCacheLimit:
             // Read straight off the setting (as Android's slider is), so a restored backup or any
             // other writer moves the slider too.
@@ -404,6 +425,31 @@ struct SettingsScreen: View {
         case .keepDiagnosticLog:
             SettingsToggleRow(symbol: "doc.text", title: L10n.keepDiagnosticLog,
                               subtitle: L10n.keepDiagnosticLogSubtitle, isOn: $settings.keepDiagnosticLog)
+        case .checkForUpdates:
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsToggleRow(symbol: "arrow.clockwise", title: L10n.tr("check_for_updates"),
+                                  subtitle: L10n.tr("check_for_updates_subtitle"), isOn: $settings.checkForUpdates)
+                HStack(spacing: 8) {
+                    updateCheckFeedback
+                    Spacer(minLength: 8)
+                    Button(action: checkForUpdatesManually) {
+                        if isCheckingForUpdates {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text(L10n.tr("checking_for_updates"))
+                            }
+                        } else {
+                            Text(L10n.tr("check_now"))
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isCheckingForUpdates || updateNotice.isManuallyChecking)
+                    .accessibilityIdentifier("settings.checkForUpdates.checkNow")
+                }
+                .padding(.leading, SettingsMetrics.textInset)
+            }
+            .padding(.vertical, 4)
         case .shareDiagnosticLog:
             // Both files once the log has rotated. Turning the log on writes its first line at
             // once, so the current file is there to share even when this row was drawn before it.
@@ -415,6 +461,37 @@ struct SettingsScreen: View {
             .buttonStyle(SettingsRowButtonStyle())
         case .appIcon:
             AppIconPickerRow()
+        }
+    }
+
+    @ViewBuilder
+    private var updateCheckFeedback: some View {
+        switch manualUpdateResult {
+        case .upToDate:
+            Text(L10n.tr("updates_up_to_date"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.checkForUpdates.result")
+        case .failed:
+            Text(L10n.tr("update_check_failed"))
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.checkForUpdates.result")
+        case .updateAvailable, .alreadyChecking, .none:
+            EmptyView()
+        }
+    }
+
+    private func checkForUpdatesManually() {
+        guard !isCheckingForUpdates, !updateNotice.isManuallyChecking else { return }
+        isCheckingForUpdates = true
+        manualUpdateResult = nil
+        Task { @MainActor in
+            let result = await updateNotice.checkManually(in: router)
+            isCheckingForUpdates = false
+            manualUpdateResult = result == .alreadyChecking ? nil : result
         }
     }
 

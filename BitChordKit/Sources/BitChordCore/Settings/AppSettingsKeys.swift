@@ -20,6 +20,7 @@ extension AppSettings {
         case automixPerformanceMode = "automix_performance_mode"
         case skipSilence = "skip_silence"
         case loudnessNormalization = "loudness_normalization"
+        case bitPerfectPlayback = "bit_perfect_playback"
         case dolbyAtmos = "dolby_atmos"
         /// Android's on/off switch for "Direct source stream" (on is Always). Still written beside
         /// ``directSourceStream`` so a backup restores on Android and older builds; read only
@@ -79,8 +80,10 @@ extension AppSettings {
         case replayGenres = "replay_genres"
         case localMusicSort = "local_music_sort"
         case downloadedMusicSort = "downloaded_music_sort"
+        case downloadedAlbumSort = "downloaded_album_sort"
         case librarySort = "library_sort"
         case detailSongSorts = "detail_song_sorts"
+        case libraryCategories = "library_categories"
         case localMusicViewType = "local_music_view_type"
         case downloadedMusicViewType = "downloaded_music_view_type"
         case homeRecentsViewType = "home_recents_view_type"
@@ -129,6 +132,8 @@ extension AppSettings {
         case lastVersionCode = "last_version_code"
         case keepDiagnosticLog = "keep_diagnostic_log"
         case sendCrashReports = "send_crash_reports"
+        case checkForUpdates = "check_for_updates"
+        case notifyWhenDownloadBatchFinishes = "notify_download_batch_finishes"
 
         enum Kind {
             case bool, int, long, float, string
@@ -147,8 +152,8 @@ extension AppSettings {
             case .audioQualityLegacy, .audioQualityWifi, .audioQualityCellular, .downloadQuality,
                  .directSourceStream, .automixPerformanceMode, .equalizerMode, .equalizerBands, .themeMode,
                  .lastPlayerScreen, .translationLanguage, .lyricsSources, .lyricsSourcesSeen,
-                 .lyricsSourceOrder, .localMusicSort, .downloadedMusicSort, .librarySort,
-                 .detailSongSorts, .localMusicViewType, .downloadedMusicViewType,
+                 .lyricsSourceOrder, .localMusicSort, .downloadedMusicSort, .downloadedAlbumSort, .librarySort,
+                 .detailSongSorts, .libraryCategories, .localMusicViewType, .downloadedMusicViewType,
                  .homeRecentsViewType, .pinnedPlaylists, .searchHistory, .webdavUrl,
                  .webdavUsername, .smbHost, .smbShare, .smbBasePath, .smbUsername, .lastfmUsername,
                  .lastfmEndpoint, .discordUsername, .discordName, .discordAvatar, .discordStatus,
@@ -162,7 +167,10 @@ extension AppSettings {
 
         /// Describes *this device* rather than the configuration, so it is neither exported nor
         /// overwritten by an import (Android's `DEVICE_LOCAL`).
-        var isDeviceLocal: Bool { self == .lastVersionCode || self == .keepDiagnosticLog || self == .sendCrashReports }
+        var isDeviceLocal: Bool {
+            self == .lastVersionCode || self == .keepDiagnosticLog || self == .sendCrashReports
+                || self == .checkForUpdates || self == .notifyWhenDownloadBatchFinishes
+        }
     }
 
     /// Credentials: kept in the Keychain (``CredentialStoring``), never in `UserDefaults`, and so

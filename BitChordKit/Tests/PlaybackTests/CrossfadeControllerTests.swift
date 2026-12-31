@@ -387,6 +387,27 @@ final class CrossfadeInterruptionTests: XCTestCase {
         XCTAssertEqual(host.deckB.volume, 1)
     }
 
+    func testDisablingCrossfadeDoesNotInterruptSleepTimerFade() {
+        let host = FakeCrossfadeHost.playing()
+        host.sleepsAfterCurrentTrack = true
+        let controller = CrossfadeController(host: host)
+        host.deckA.position = 24
+        controller.tick()
+        XCTAssertEqual(controller.phase, .sleepFade)
+
+        host.deckA.position = 27
+        controller.tick()
+        XCTAssertLessThan(host.deckA.volume, 1)
+        host.crossfadeSeconds = 0
+        controller.onSettingsChanged()
+        XCTAssertEqual(controller.phase, .sleepFade)
+
+        host.deckA.position = 30
+        controller.tick()
+        XCTAssertFalse(controller.isTransitioning)
+        XCTAssertEqual(host.sleepFadesFinished, 1)
+    }
+
     func testABailOpensBothFilters() {
         let host = FakeCrossfadeHost.playing()
         host.automixActive = true

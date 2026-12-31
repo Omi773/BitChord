@@ -160,6 +160,27 @@ public final class DownloadSession {
         state.items[index].song = song
     }
 
+    /// Reorder queued rows among their existing positions, keeping running and settled rows fixed.
+    public func reorderQueued(_ orderedVideoIDs: [String]) {
+        let orderedItems = state.items.sorted { $0.sequence < $1.sequence }
+        let queuedItems = orderedItems.filter { $0.progress == .queued }
+        guard queuedItems.count > 1 else { return }
+
+        let queuedIDs = queuedItems.map(\.videoId)
+        let queuedSet = Set(queuedIDs)
+        var seen = Set<String>()
+        var reorderedIDs = orderedVideoIDs.filter { queuedSet.contains($0) && seen.insert($0).inserted }
+        reorderedIDs.append(contentsOf: queuedIDs.filter { seen.insert($0).inserted })
+        guard reorderedIDs != queuedIDs else { return }
+
+        let sequenceByID = Dictionary(uniqueKeysWithValues: zip(reorderedIDs, queuedItems.map(\.sequence)))
+        var items = state.items
+        for index in items.indices {
+            if let sequence = sequenceByID[items[index].videoId] { items[index].sequence = sequence }
+        }
+        state.items = items
+    }
+
     /// Drop a row entirely — a download the user called off.
     public func forget(_ videoId: String) {
         let items = state.items.filter { $0.videoId != videoId }

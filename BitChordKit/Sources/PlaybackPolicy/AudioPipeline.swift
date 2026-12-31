@@ -82,6 +82,8 @@ public struct AudioPipeline: Hashable, Sendable {
         public var spatialAudio: Bool
         public var loudnessNormalization: Bool
         public var playbackSpeed: Float
+        /// Whether the listener requested the app-side DSP bypass. iOS output remains shared-mixer.
+        public var bitPerfectPlayback: Bool
         /// Whether the item runs through the app's processing tap at all (the engine's
         /// ``PlaybackSignalPath/processed``). A tap-less item's DSP rows are "Bypassed" / "—".
         public var tapped: Bool
@@ -92,6 +94,7 @@ public struct AudioPipeline: Hashable, Sendable {
             spatialAudio: Bool = false,
             loudnessNormalization: Bool = true,
             playbackSpeed: Float = 1,
+            bitPerfectPlayback: Bool = false,
             tapped: Bool = true
         ) {
             self.equalizerEnabled = equalizerEnabled
@@ -99,6 +102,7 @@ public struct AudioPipeline: Hashable, Sendable {
             self.spatialAudio = spatialAudio
             self.loudnessNormalization = loudnessNormalization
             self.playbackSpeed = playbackSpeed
+            self.bitPerfectPlayback = bitPerfectPlayback
             self.tapped = tapped
         }
     }
@@ -107,11 +111,12 @@ public struct AudioPipeline: Hashable, Sendable {
     /// Everything altering the samples, first in the chain first. Empty when the samples reach the
     /// output as decoded.
     public var alterations: [Alteration]
-    /// The "Bit-exact" row: "Yes (…)" or "No — <the first thing altering the signal>".
+    /// The "Bit-exact" row: the first known alteration, or the live reason end-to-end output cannot be guaranteed.
     public var bitExactVerdict: String
 
-    /// Whether the signal is changed anywhere between decoder and output.
-    public var isSignalAltered: Bool { !bitExactVerdict.hasPrefix("Yes") }
+    /// Whether a measured app or sample-rate stage changes the signal. A shared iOS route limitation
+    /// makes end-to-end exactness unverified, but does not itself mean this app altered the samples.
+    public var isSignalAltered: Bool { !alterations.isEmpty }
 
     public func stage(_ kind: StageKind) -> Stage? {
         stages.first { $0.kind == kind }
@@ -161,8 +166,9 @@ public struct AudioPipeline: Hashable, Sendable {
         // shows on Output Device's "System" row instead of pretending the app resampled.
         let inRate = stats?.sampleRateHz
         let systemRate = output.hardwareSampleRateHz
-        let outRate = output.renderSampleRateHz ?? inRate
-        let isPassthrough = inRate != nil && outRate != nil && inRate == outRate
+        let outRate = output.renderSampleRateHz
+        let ratesKnown = inRate != nil && outRate != nil
+        let isPassthrough = ratesKnown && inRate == outRate
         let ioRateText: String
         switch (inRate, outRate) {
         case let (i?, o?): ioRateText = "\(i) Hz → \(o) Hz"
@@ -170,12 +176,11 @@ public struct AudioPipeline: Hashable, Sendable {
         case let (nil, o?): ioRateText = "\(dash) → \(o) Hz"
         case (nil, nil): ioRateText = dash
         }
-        let bothUnknown = inRate == nil && outRate == nil
         let resampler = Stage(kind: .resampler, rows: [
             Row("I/O Rate", ioRateText),
-            Row("Type", bothUnknown ? dash : (isPassthrough ? "None" : "Resampler")),
+            Row("Type", ratesKnown ? (isPassthrough ? "None" : "Resampler") : dash),
             Row("Cutoff", dash),
-            Row("Quality", bothUnknown ? dash : (isPassthrough ? "Passthrough" : "Resampled")),
+            Row("Quality", ratesKnown ? (isPassthrough ? "Passthrough" : "Resampled") : dash),
         ])
 
         // 4. DSP. Loudness reads first because that is the order the samples meet the stages in:
@@ -195,8 +200,9 @@ public struct AudioPipeline: Hashable, Sendable {
             loudnessGainText = dash
         }
         let speedActive = abs(dsp.playbackSpeed - 1) > 0.001
-        let dspRate = dsp.tapped ? (output.renderSampleRateHz ?? stats?.sampleRateHz) : nil
+        let dspRate = dsp.tapped ? output.renderSampleRateHz : nil
         var dspRows = [
+            Row("Playback Mode", dsp.bitPerfectPlayback ? "Best effort requested" : "Standard processing"),
             Row("PCM Format", dsp.tapped ? (output.dspFormat ?? dash) : "Bypassed"),
             Row("Sample Rate", dspRate.map { "\($0) Hz" } ?? dash),
             Row("Gain", loudnessGainText),
@@ -224,7 +230,9 @@ public struct AudioPipeline: Hashable, Sendable {
             alterations: alterations,
             sourceRateHz: inRate,
             renderRateHz: outRate,
-            routeRateHz: systemRate
+            routeRateHz: systemRate,
+            routeKind: output.routeKind,
+            bitPerfectPlaybackRequested: dsp.bitPerfectPlayback
         )
         dspRows.append(Row("Bit-exact", verdict))
         let dspStage = Stage(kind: .dsp, rows: dspRows)
@@ -261,21 +269,33 @@ public struct AudioPipeline: Hashable, Sendable {
         )
     }
 
-    /// The verdict row. DSP stages come first because they are first in the chain. "End to end" is
-    /// claimed only when the source, the render rate and the route's rate are all measured and equal;
-    /// an unmeasured route is not a guess (an unknown `renderRateHz` assumes the source, because the
-    /// app does not resample).
-    static func bitExactVerdict(alterations: [Alteration], sourceRateHz: Int?, renderRateHz: Int?, routeRateHz: Int?) -> String {
+    /// DSP stages come first because they are first in the chain. Matching measured rates still do
+    /// not prove end-to-end bit-perfect output: iOS routes apps through its shared Core Audio mixer.
+    static func bitExactVerdict(
+        alterations: [Alteration],
+        sourceRateHz: Int?,
+        renderRateHz: Int?,
+        routeRateHz: Int?,
+        routeKind: AudioRouting.Kind,
+        bitPerfectPlaybackRequested: Bool
+    ) -> String {
         if let first = alterations.first { return "No — \(first.reason)" }
-        guard let sourceRateHz, let renderRateHz, let routeRateHz else { return "No — not measured yet" }
+        if routeKind == .bluetooth { return "No — Bluetooth output is system-managed" }
+        if routeKind == .airPlay { return "No — AirPlay output is system-managed" }
+        guard let sourceRateHz, let renderRateHz, let routeRateHz else {
+            return "Unknown — source, render or output rate not measured"
+        }
         // Unreachable when the rates differ (that is an alteration above); kept explicit.
         guard sourceRateHz == renderRateHz, renderRateHz == routeRateHz else { return "No — converted downstream" }
-        return "Yes (\(AudioOutputStatus.Snapshot.kilohertz(routeRateHz)) kHz end to end)"
+        if bitPerfectPlaybackRequested {
+            return "Best effort — app DSP bypassed; iOS shared mixer"
+        }
+        return "No — shared Core Audio mixer; exclusive output unavailable"
     }
 
     /// Output Device's "System" row (Android's mixer row): the rate the route runs at, and the
     /// conversion iOS applies to the rate the app handed it when they differ. A nil `renderRateHz`
-    /// means neither the render nor the source rate is known, so no conversion is claimed.
+    /// means the app's render rate is unknown, so no conversion is claimed.
     static func systemRowText(renderRateHz: Int?, hardwareRateHz: Int) -> String {
         guard let renderRateHz, renderRateHz != hardwareRateHz else {
             return "Core Audio \(hardwareRateHz) Hz"

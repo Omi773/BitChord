@@ -233,9 +233,9 @@ final class AudioPipelineTests: XCTestCase {
 
     // MARK: Resampler stage and the route's "System" row
 
-    /// The Resampler stage compares the source rate with the rate the app hands to iOS — its render
-    /// rate. The route's own hardware rate is iOS's business: it shows on Output Device's "System"
-    /// row, and the bit-exact verdict credits iOS for the conversion. One row per case, as
+    /// The Resampler stage compares measured source and render rates; the route's hardware rate
+    /// shows separately on Output Device's "System" row. Unknown measurements stay unknown. One row
+    /// per case, as
     /// (source, render, hardware, tapped), with the deriver's expected rows and verdict.
     func testTheResamplerStageSeparatesTheAppStageFromTheRoute() {
         struct Case {
@@ -268,7 +268,7 @@ final class AudioPipelineTests: XCTestCase {
                 ioRate: "44100 Hz → 44100 Hz", type: "None", quality: "Passthrough",
                 systemRow: "Core Audio 44100 Hz",
                 pcmFormat: measuredFormat, dspSampleRate: "44100 Hz",
-                verdict: "Yes (44.1 kHz end to end)"
+                verdict: "No — shared Core Audio mixer; exclusive output unavailable"
             ),
             Case(
                 name: "the app resamples 44.1 kHz up to its 48 kHz render rate",
@@ -287,20 +287,20 @@ final class AudioPipelineTests: XCTestCase {
                 verdict: "No — resampled 44.1 → 48 kHz"
             ),
             Case(
-                name: "an unmeasured render rate assumes the app passes the source through",
+                name: "an unmeasured render rate stays unknown",
                 sourceHz: 44_100, renderHz: nil, hardwareHz: 48_000, tapped: true,
-                ioRate: "44100 Hz → 44100 Hz", type: "None", quality: "Passthrough",
-                systemRow: "Core Audio 48000 Hz, converts 44.1 → 48 kHz",
-                pcmFormat: measuredFormat, dspSampleRate: "44100 Hz",
-                verdict: "No — converted by iOS 44.1 → 48 kHz"
+                ioRate: "44100 Hz → —", type: "—", quality: "—",
+                systemRow: "Core Audio 48000 Hz",
+                pcmFormat: measuredFormat, dspSampleRate: "—",
+                verdict: "Unknown — source, render or output rate not measured"
             ),
             Case(
                 name: "an unmeasured output rate is not claimed as exact",
-                sourceHz: 44_100, renderHz: nil, hardwareHz: nil, tapped: true,
+                sourceHz: 44_100, renderHz: 44_100, hardwareHz: nil, tapped: true,
                 ioRate: "44100 Hz → 44100 Hz", type: "None", quality: "Passthrough",
                 systemRow: nil,
                 pcmFormat: measuredFormat, dspSampleRate: "44100 Hz",
-                verdict: "No — not measured yet"
+                verdict: "Unknown — source, render or output rate not measured"
             ),
             Case(
                 name: "a tap-less item",
@@ -345,7 +345,42 @@ final class AudioPipelineTests: XCTestCase {
         XCTAssertEqual(pipeline.stage(.decoder)?.value("Decoder Name"), "—")
         XCTAssertEqual(pipeline.stage(.dsp)?.value("PCM Format"), "—", "nothing measured, not a Float32 guess")
         XCTAssertEqual(pipeline.stage(.dsp)?.value("Gain"), "—", "normalization on, but no figure for this track")
-        XCTAssertEqual(pipeline.bitExactVerdict, "No — not measured yet")
+        XCTAssertEqual(pipeline.bitExactVerdict, "Unknown — source, render or output rate not measured")
+    }
+
+    func testBestEffortModeReportsTheRequestWithoutClaimingExclusiveOutput() {
+        var output = AudioOutputStatus.Snapshot()
+        output.hardwareSampleRateHz = 44_100
+        output.renderSampleRateHz = 44_100
+        let pipeline = AudioPipeline.build(
+            stats: snapshot("audio/flac", kbps: 1411, rate: 44_100, depth: 16),
+            output: output,
+            dsp: .init(loudnessNormalization: false, bitPerfectPlayback: true, tapped: false)
+        )
+
+        XCTAssertEqual(pipeline.stage(.dsp)?.value("Playback Mode"), "Best effort requested")
+        XCTAssertEqual(pipeline.stage(.dsp)?.value("PCM Format"), "Bypassed")
+        XCTAssertEqual(pipeline.bitExactVerdict, "Best effort — app DSP bypassed; iOS shared mixer")
+        XCTAssertFalse(pipeline.isSignalAltered)
+        XCTAssertTrue(pipeline.alterations.isEmpty)
+    }
+
+    func testBestEffortModeNamesBluetoothAsSystemManaged() {
+        var output = AudioOutputStatus.Snapshot()
+        output.hardwareSampleRateHz = 44_100
+        output.renderSampleRateHz = 44_100
+        output.routeKind = .bluetooth
+        output.bluetoothProfile = "A2DP"
+        let pipeline = AudioPipeline.build(
+            stats: snapshot("audio/flac", kbps: 1411, rate: 44_100, depth: 16),
+            output: output,
+            dsp: .init(loudnessNormalization: false, bitPerfectPlayback: true, tapped: false)
+        )
+
+        XCTAssertEqual(pipeline.stage(.dsp)?.value("Playback Mode"), "Best effort requested")
+        XCTAssertEqual(pipeline.bitExactVerdict, "No — Bluetooth output is system-managed")
+        XCTAssertEqual(pipeline.stage(.outputDevice)?.value("Bluetooth"), "A2DP")
+        XCTAssertEqual(pipeline.stage(.outputDevice)?.value("Codec"), "System Managed")
     }
 }
 
@@ -359,11 +394,11 @@ final class AudioSignalAlterationTests: XCTestCase {
         return snapshot
     }
 
-    func testNothingRunningAndMatchingRatesIsBitExact() {
+    func testMatchingRatesDoNotProveBitExactOutput() {
         let pipeline = AudioPipeline.build(stats: flacCD, output: outputAt(44_100), dsp: .init(loudnessNormalization: false))
         XCTAssertFalse(pipeline.isSignalAltered)
         XCTAssertTrue(pipeline.alterations.isEmpty)
-        XCTAssertEqual(pipeline.bitExactVerdict, "Yes (44.1 kHz end to end)")
+        XCTAssertEqual(pipeline.bitExactVerdict, "No — shared Core Audio mixer; exclusive output unavailable")
         XCTAssertEqual(pipeline.stage(.dsp)?.value("Bit-exact"), pipeline.bitExactVerdict)
         XCTAssertEqual(pipeline.stage(.trackInfo)?.value("Source"), "Unified Addon")
         XCTAssertEqual(pipeline.stage(.trackInfo)?.value("Bit Depth"), "16-bit")
@@ -451,7 +486,7 @@ final class AudioSignalAlterationTests: XCTestCase {
         )
         XCTAssertFalse(pipeline.isSignalAltered)
         XCTAssertTrue(pipeline.alterations.isEmpty)
-        XCTAssertEqual(pipeline.bitExactVerdict, "Yes (44.1 kHz end to end)")
+        XCTAssertEqual(pipeline.bitExactVerdict, "No — shared Core Audio mixer; exclusive output unavailable")
         XCTAssertEqual(pipeline.stage(.dsp)?.value("PCM Format"), "Bypassed")
         XCTAssertEqual(pipeline.stage(.dsp)?.value("Gain"), "Off")
         XCTAssertEqual(pipeline.stage(.dsp)?.value("EQ Preset"), "Flat")

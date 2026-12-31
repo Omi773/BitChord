@@ -33,6 +33,7 @@ final class FakeDownloadsService: DownloadsService {
         var hasher = Hasher()
         hasher.combine(library.saved)
         hasher.combine(library.records.count)
+        hasher.combine(library.fileRevision)
         return hasher.finalize()
     }
 
@@ -54,6 +55,7 @@ final class FakeDownloadsService: DownloadsService {
         retried.append(videoId)
         if let item = session.item(videoId) { session.queued(item.song, from: item.from) }
     }
+    func reorderPendingDownloads(_ orderedVideoIDs: [String]) { session.reorderQueued(orderedVideoIDs) }
     var isWaitingForWiFi = false
 
     var canUploadToWebDAV: Bool { webDAVConfigured }
@@ -92,6 +94,51 @@ func makeTestDownloadLibrary(_ test: XCTestCase) -> DownloadLibrary {
     return DownloadLibrary(store: store)
 }
 
+/// A throwaway library containing real local download records, for screens that list downloads.
+@MainActor
+func makeTestDownloadedLibrary(_ songs: [Song], test: XCTestCase) throws -> DownloadLibrary {
+    let root = makeTemporaryDirectory(test).appending(path: "Downloaded", directoryHint: .isDirectory)
+    let store = DownloadStore(root: root)
+    try store.prepare()
+
+    var saved: [String: String] = [:]
+    var records: [String: SavedTrackRecord] = [:]
+    for (index, song) in songs.enumerated() {
+        let path = "Tracks/test-\(index).m4a"
+        try Data("local audio \(song.videoId)".utf8).write(to: store.url(forRelativePath: path))
+        saved[song.videoId] = path
+        records[song.videoId] = SavedTrackRecord(
+            videoId: song.videoId,
+            title: song.title,
+            artist: song.artist,
+            thumbnailUrl: song.thumbnailUrl,
+            durationText: song.durationText,
+            albumName: song.albumName,
+            isExplicit: song.isExplicit,
+            path: path,
+            dateAddedSeconds: Int64(index + 1),
+            origin: .download
+        )
+    }
+
+    let persisted = TestDownloadLibraryRecord(
+        saved: saved,
+        records: records,
+        collections: [:],
+        individualDownloads: Set(songs.map(\.videoId))
+    )
+    let data = try JSONEncoder().encode(persisted)
+    try data.write(to: root.appending(path: "library.json"), options: .atomic)
+    return DownloadLibrary(store: store)
+}
+
+private struct TestDownloadLibraryRecord: Codable {
+    var saved: [String: String]
+    var records: [String: SavedTrackRecord]
+    var collections: [String: SavedCollection]
+    var individualDownloads: Set<String>
+}
+
 /// Real, distinct audio files imported into `library` (a Files import — the Local Music path), so
 /// rows have files with bytes behind them.
 @MainActor
@@ -121,7 +168,8 @@ func makeDownloadsTestModel(_ test: XCTestCase, service: FakeDownloadsService) -
         network: NetworkMonitor(),
         innerTube: InnerTubeClient(),
         audioCache: nil,
-        launch: launch
+        launch: launch,
+        downloadLibrary: service.library
     )
     let context = DownloadsContext(service: service)
     context.notify = { [weak model] message, symbol in model?.player.notice = QueueNotice(message: message, symbol: symbol) }

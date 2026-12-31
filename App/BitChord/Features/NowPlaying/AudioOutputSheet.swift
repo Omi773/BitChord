@@ -16,7 +16,7 @@ struct AudioOutputSheet: View {
     let makePipeline: () -> AudioPipeline
     var isPlaying = false
 
-    @State private var pipeline: PlayerPipelineSnapshot?
+    @State private var isPipelinePresented = false
 
     var body: some View {
         // Android's PlayerDrawer: a grab handle, a bold title, the rows; dragged down to put away.
@@ -40,7 +40,7 @@ struct AudioOutputSheet: View {
                 SystemVolumeRow()
                 Spacer().frame(height: 0)
                 PipelineRow(summary: AudioOutputStatus.shared.current.summary) {
-                    pipeline = PlayerPipelineSnapshot(pipeline: makePipeline())
+                    isPipelinePresented = true
                 }
             }
             .padding(.horizontal, 16)
@@ -49,8 +49,8 @@ struct AudioOutputSheet: View {
         }
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(26)
-        .sheet(item: $pipeline) { snapshot in
-            AudioPipelineSheet(pipeline: snapshot.pipeline, isPlaying: isPlaying)
+        .sheet(isPresented: $isPipelinePresented) {
+            AudioPipelineSheet(makePipeline: makePipeline, isPlaying: isPlaying)
                 .presentationDetents([.large])
                 .presentationBackground(.ultraThinMaterial)
                 // White-on-material like the sheet it opens from, whatever the system appearance.

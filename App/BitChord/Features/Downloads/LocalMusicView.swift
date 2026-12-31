@@ -63,8 +63,12 @@ struct LocalMusicView: View {
     }
 
     var body: some View {
+        let pinnedAlbumKeys = state.isDownloads ? model.downloadLibrary.pinnedAlbumKeys : []
         let listing = listings.value(for: LocalMusicListing.Input(songs: songs, collections: collections, sort: sort,
-                                                                  query: state.query),
+                                                                  albumSort: state.isDownloads ? settings.downloadedAlbumSort : .defaultOrder,
+                                                                  query: state.query,
+                                                                  explicitOnly: state.isDownloads && state.explicitOnly,
+                                                                  pinnedAlbumKeys: pinnedAlbumKeys),
                                      LocalMusicListing.init(_:))
         VStack(spacing: 0) {
             Group {
@@ -167,8 +171,23 @@ struct LocalMusicView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(viewType == .grid ? L10n.switchToListView : L10n.switchToGridView)
             .accessibilityIdentifier("downloads.viewType")
+            if state.isDownloads {
+                Button {
+                    Haptics.shared.play(.select)
+                    withAnimation(.snappy(duration: 0.3)) { state.explicitOnly.toggle() }
+                } label: {
+                    Image(systemName: state.explicitOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        .foregroundStyle(state.explicitOnly ? Color.accentColor : .secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(DownloadsText.explicitOnly)
+                .accessibilityValue(state.explicitOnly ? "On" : "Off")
+                .accessibilityIdentifier("downloads.explicitOnly")
+            }
             Menu {
-                ForEach(LocalMusicSort.allCases, id: \.self) { option in
+                ForEach(LocalMusicSort.allCases.filter { state.isDownloads || $0 != .sizeDesc }, id: \.self) { option in
                     Button {
                         if state.isDownloads { settings.downloadedMusicSort = option } else { settings.localMusicSort = option }
                     } label: {
@@ -176,6 +195,21 @@ struct LocalMusicView: View {
                             Label(option.label, systemImage: AppSymbol.check)
                         } else {
                             Text(option.label)
+                        }
+                    }
+                }
+                if state.isDownloads {
+                    Section(DownloadsText.albumOrder) {
+                        ForEach(DownloadedAlbumSort.allCases, id: \.self) { option in
+                            Button {
+                                settings.downloadedAlbumSort = option
+                            } label: {
+                                if option == settings.downloadedAlbumSort {
+                                    Label(option.label, systemImage: AppSymbol.check)
+                                } else {
+                                    Text(option.label)
+                                }
+                            }
                         }
                     }
                 }
@@ -197,7 +231,9 @@ struct LocalMusicView: View {
 
     /// DownloadSelectionBar: the Downloads folder's replacement for the search field.
     private func selectionBar(_ listing: LocalMusicListing) -> some View {
-        let count = state.isSelecting ? songs.filter { state.isSelected($0) }.count : 0
+        let selectedSongs = state.isSelecting ? state.selectedSongs(from: songs) : []
+        let count = selectedSongs.count
+        let selectedBytes = LocalLibraryListing.totalLocalFileSizeBytes(of: selectedSongs)
         return HStack(spacing: 4) {
             Button {
                 withAnimation { state.selectAll(listing.sorted) }
@@ -210,11 +246,47 @@ struct LocalMusicView: View {
             .disabled(state.allSelected(of: listing.sorted))
             .accessibilityLabel(L10n.selectAll)
             .accessibilityIdentifier("downloads.selectAll")
-            Text("\(count) \(L10n.selected)")
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(count) \(L10n.selected)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text(DownloadStorageUsage.formatted(selectedBytes))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("downloads.selectedCount")
+            Button {
+                presentPlaylistPickerForSelectedSongs(in: listing)
+            } label: {
+                ViewThatFits(in: .horizontal) {
+                    Label(L10n.addToPlaylist, systemImage: AppSymbol.playlistAdd)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Image(systemName: AppSymbol.playlistAdd)
+                        .frame(width: 36, height: 40)
+                }
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("downloads.selectedCount")
+            }
+            .disabled(count == 0)
+            .accessibilityLabel(L10n.addToPlaylist)
+            .accessibilityIdentifier("downloads.addToPlaylist")
+            let shareURLs = state.selectedLocalFileURLs(from: listing.sorted)
+            ShareLink(items: shareURLs) {
+                ViewThatFits(in: .horizontal) {
+                    Label(L10n.share, systemImage: AppSymbol.share)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Image(systemName: AppSymbol.share)
+                        .frame(width: 36, height: 40)
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+            .disabled(shareURLs.isEmpty)
+            .accessibilityLabel(L10n.share)
+            .accessibilityIdentifier("downloads.share")
             if let onUpload {
                 Button {
                     onUpload(state.takeSelection(from: songs))
@@ -257,6 +329,12 @@ struct LocalMusicView: View {
         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
+    private func presentPlaylistPickerForSelectedSongs(in listing: LocalMusicListing) {
+        let selectedSongs = state.selectedSongs(from: listing.sorted)
+        guard !selectedSongs.isEmpty else { return }
+        router.present(.playlistPicker(selectedSongs))
+    }
+
     // MARK: - Content
 
     @ViewBuilder
@@ -293,6 +371,7 @@ struct LocalMusicView: View {
 
     private func songsTab(_ rows: [Song]) -> some View {
         ScrollView {
+            TabBarScrollOffsetReader()
             if isGrid {
                 VStack(spacing: 0) {
                     LocalSectionHeader(symbol: "music.note.list", title: L10n.songCountPlural(rows.count))
@@ -323,11 +402,13 @@ struct LocalMusicView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .minimizesTabBarOnScroll()
         .accessibilityIdentifier("downloads.songs")
     }
 
     private func artistsTab(_ artists: [LocalArtistGroup]) -> some View {
         ScrollView {
+            TabBarScrollOffsetReader()
             if isGrid {
                 VStack(spacing: 0) {
                     LocalSectionHeader(symbol: "person.fill", title: L10n.artistCount(artists.count))
@@ -354,11 +435,13 @@ struct LocalMusicView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .minimizesTabBarOnScroll()
         .accessibilityIdentifier("downloads.artists")
     }
 
     private func albumsTab(_ albums: [LocalAlbumGroup]) -> some View {
         ScrollView {
+            TabBarScrollOffsetReader()
             if isGrid {
                 VStack(spacing: 0) {
                     LocalSectionHeader(symbol: "square.stack.fill", title: L10n.albumCount(albums.count))
@@ -367,7 +450,9 @@ struct LocalMusicView: View {
                     LazyVGrid(columns: grid(minimum: 140), spacing: 16) {
                         ForEach(albums) { album in
                             LocalAlbumCard(album: album, selected: state.isSelected(album),
-                                           onTap: { tap(album) }, onHold: { hold(album) })
+                                           fileSizeBytes: state.isDownloads ? LocalLibraryListing.totalLocalFileSizeBytes(of: album.songs) : nil,
+                                           onTap: { tap(album) }, onHold: { hold(album) },
+                                           onMore: state.isDownloads ? { openMenu(album.title, album.songs, downloadAlbumKey: album.key) } : nil)
                         }
                     }
                 }
@@ -382,22 +467,26 @@ struct LocalMusicView: View {
                     if albums.isEmpty { LocalMessageState(message: L10n.noLocalAlbums) }
                     ForEach(albums) { album in
                         LocalAlbumRow(album: album, selected: state.isSelected(album),
-                                      onTap: { tap(album) }, onHold: { hold(album) })
+                                      fileSizeBytes: state.isDownloads ? LocalLibraryListing.totalLocalFileSizeBytes(of: album.songs) : nil,
+                                      onTap: { tap(album) }, onHold: { hold(album) },
+                                      onMore: state.isDownloads ? { openMenu(album.title, album.songs, downloadAlbumKey: album.key) } : nil)
                         LocalRowDivider()
                     }
                 }
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .minimizesTabBarOnScroll()
         .accessibilityIdentifier("downloads.albums")
     }
 
     private func drillDownList(_ drill: LocalMusicState.DrillDown) -> some View {
         ScrollView {
+            TabBarScrollOffsetReader()
             VStack(spacing: 0) {
                 DrillDownHeader(drill: drill,
                                 onBack: { withAnimation(.snappy(duration: 0.3)) { state.leaveDrillDown() } },
-                                onMore: { openMenu(drill.label, drill.songs) })
+                                onMore: { openMenu(drill.label, drill.songs, downloadAlbumKey: drill.downloadAlbumKey) })
                 DrillDownActions(onShuffle: { shuffle(drill.songs) }, onPlay: { play(drill.songs, at: 0) })
                 if isGrid {
                     LazyVGrid(columns: grid(minimum: 140), spacing: 16) {
@@ -420,6 +509,7 @@ struct LocalMusicView: View {
                 }
             }
         }
+        .minimizesTabBarOnScroll()
         .accessibilityIdentifier("downloads.drillDown")
     }
 
@@ -440,6 +530,7 @@ struct LocalMusicView: View {
             isCurrent: current,
             isPlaying: current && player.isPlaying,
             isDownloaded: isDownloaded(song.videoId),
+            fileSizeBytes: state.isDownloads ? song.localFileSizeBytes : nil,
             onTap: { tap(list, at: index) },
             onHold: { hold(song, fromDrillDown: fromDrillDown) },
             // Downloads redefines the hold as "select", so the ⋯ carries the song menu itself.
@@ -455,6 +546,7 @@ struct LocalMusicView: View {
             selected: state.isSelected(song),
             isCurrent: current,
             isPlaying: current && player.isPlaying,
+            fileSizeBytes: state.isDownloads ? song.localFileSizeBytes : nil,
             onTap: { tap(list, at: index) },
             onHold: { hold(song, fromDrillDown: fromDrillDown) }
         )
@@ -497,10 +589,10 @@ struct LocalMusicView: View {
         _ = player.shufflePlay(list, source: source)
     }
 
-    /// An artist or album grouping held, or a drill-down's ⋯: the album menu with the rows already in
-    /// hand, since nothing here has a browse id to fetch (MainActivity's `onCollectionLongPress`).
-    /// A release downloaded whole is named by its record, so the menu can offer Delete download.
-    private func openMenu(_ label: String, _ grouped: [Song]) {
+    /// An artist or album grouping's More action, a Local Music hold, or a drill-down's ⋯: the menu
+    /// with the rows already in hand, since nothing here has a browse id to fetch (MainActivity's
+    /// `onCollectionLongPress`). A release downloaded whole is named by its record, so the menu can offer Delete download.
+    private func openMenu(_ label: String, _ grouped: [Song], downloadAlbumKey: String? = nil) {
         let record = collections.first { $0.title == label && $0.songs == grouped }
         let browseId = record.map { DownloadLibrary.pageId(for: $0.id) } ?? "local:group:\(label)"
         let first = grouped.first
@@ -510,7 +602,9 @@ struct LocalMusicView: View {
         // The rows go through the Collections menu's page context. That also leaves Play and Shuffle
         // off, which Android kept for these groupings (BrowseTarget with `songs` and no browse id is
         // still `fromCard`); the fix is in Collections — see the Downloads UI report's requested change.
-        CollectionsStore.shared(for: model).pageMenuContext = (browseId, grouped)
+        CollectionsStore.shared(for: model).pageMenuContext = CollectionsPageMenuContext(
+            browseId: browseId, songs: grouped, downloadAlbumKey: downloadAlbumKey
+        )
         router.present(.browseActions(item))
     }
 }

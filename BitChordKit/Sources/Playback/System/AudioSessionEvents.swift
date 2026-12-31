@@ -24,8 +24,13 @@ public enum AudioSessionEvent: Hashable, Sendable {
 /// Every other route (the speaker, Bluetooth, AirPlay) resamples internally whatever is asked, so
 /// there the engine leaves the system's choice alone.
 enum PreferredSampleRatePolicy {
-    static func preferredSampleRate(outputs: [AudioRouting.Kind], trackSampleRate: Double?) -> Double? {
-        guard outputs.contains(.usb), let rate = trackSampleRate, rate >= 8_000 else { return nil }
+    static func preferredSampleRate(
+        outputs: [AudioRouting.Kind],
+        trackSampleRate: Double?,
+        bitPerfectPlaybackEnabled: Bool = false
+    ) -> Double? {
+        let canRequestTrackRate = outputs.contains(.usb) || (bitPerfectPlaybackEnabled && outputs.contains(.wired))
+        guard canRequestTrackRate, let rate = trackSampleRate, rate >= 8_000 else { return nil }
         return rate
     }
 }
@@ -36,6 +41,7 @@ enum PreferredSampleRatePolicy {
 @MainActor
 protocol AudioSessionControlling: AnyObject {
     var trackSampleRate: Double? { get set }
+    var bitPerfectPlaybackEnabled: Bool { get set }
     func activate()
     func allowMultichannelContent()
     func mediaServicesWereReset()
@@ -53,10 +59,18 @@ final class AudioSessionController {
     private let onEvent: @MainActor (AudioSessionEvent) -> Void
     private var isActive = false
     /// What the session's preferred rate was before the engine asked for a track's rate, restored
-    /// when the route stops being USB.
+    /// when the route no longer uses the app's track-rate preference.
     private var originalPreferredSampleRate: Double?
 
-    /// The sample rate of the track playing now. On a USB route the session is asked for it.
+    /// Off preserves the existing USB behavior; enabled also asks a wired route to use the track rate.
+    var bitPerfectPlaybackEnabled = false {
+        didSet {
+            guard bitPerfectPlaybackEnabled != oldValue else { return }
+            applyPreferredSampleRate()
+        }
+    }
+
+    /// The sample rate of the track playing now. On a supported route the session is asked for it.
     var trackSampleRate: Double? {
         didSet {
             guard trackSampleRate != oldValue else { return }
@@ -87,7 +101,10 @@ final class AudioSessionController {
             isActive = true
             // A USB rate asked for while inactive only lands now.
             let outputs = currentOutputs()
-            if let rate = PreferredSampleRatePolicy.preferredSampleRate(outputs: outputs, trackSampleRate: trackSampleRate) {
+            if let rate = PreferredSampleRatePolicy.preferredSampleRate(
+                outputs: outputs, trackSampleRate: trackSampleRate,
+                bitPerfectPlaybackEnabled: bitPerfectPlaybackEnabled
+            ) {
                 logSampleRateReadBack(requested: rate, on: outputs)
             }
         } catch {
@@ -116,7 +133,10 @@ final class AudioSessionController {
 
     private func applyPreferredSampleRate() {
         let outputs = currentOutputs()
-        if let rate = PreferredSampleRatePolicy.preferredSampleRate(outputs: outputs, trackSampleRate: trackSampleRate) {
+        if let rate = PreferredSampleRatePolicy.preferredSampleRate(
+            outputs: outputs, trackSampleRate: trackSampleRate,
+            bitPerfectPlaybackEnabled: bitPerfectPlaybackEnabled
+        ) {
             guard session.preferredSampleRate != rate else { return }
             if originalPreferredSampleRate == nil { originalPreferredSampleRate = session.preferredSampleRate }
             do {
@@ -133,9 +153,8 @@ final class AudioSessionController {
         }
     }
 
-    /// The rate is only a preference: read back what the session runs at, so a shared log shows
-    /// whether the DAC honoured it. An inactive session still reports its old rate, so
-    /// ``activate()`` reads it back again.
+    /// The rate is only a preference: read back what the session runs at. An inactive session still
+    /// reports its old rate, so ``activate()`` reads it back again.
     private func logSampleRateReadBack(requested rate: Double, on outputs: [AudioRouting.Kind]) {
         let route = outputs.map(\.routeName).joined(separator: "+")
         let pending = isActive ? "" : " (session not active yet)"

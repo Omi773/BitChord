@@ -197,6 +197,26 @@ final class LyricsShareTests: XCTestCase {
         XCTAssertTrue(controller.picks.isEmpty)
     }
 
+    func testPlainTextShareIncludesTrackCreditsAndTheContiguousSelectedLines() {
+        let controller = controller(lines(["One", "Two", "Three"]))
+        controller.pick(1)
+        controller.toggle(2)
+
+        XCTAssertEqual(controller.plainTextShare?.title, "Lighthouse")
+        XCTAssertEqual(controller.plainTextShare?.text, "Lighthouse\nBitChord\n\nTwo\nThree")
+    }
+
+    func testPlainTextShareRejectsGapsWhileTheImageCardStillSupportsThem() {
+        let controller = controller(lines(["One", "Two", "Three"]))
+        controller.pick(0)
+        controller.toggle(2)
+
+        XCTAssertNil(controller.plainTextShare, "plain text requires a contiguous selection")
+        controller.share()
+        XCTAssertEqual(controller.request?.lines.map(\.text), ["One", "", "Three"],
+                       "the existing image card continues to mark omitted lines")
+    }
+
     func testEachShareIsItsOwnCard() {
         let controller = controller(lines(["One", "Two"]))
         controller.pick(0)

@@ -99,6 +99,12 @@ public final class AppSettings {
         didSet { write(.wifiOnlyDownloads, wifiOnlyDownloads) }
     }
 
+    /// Ask for a local notification when a download batch settles in the background. This is a
+    /// per-device choice because notification authorization belongs to this installation.
+    public var notifyWhenDownloadBatchFinishes: Bool = false {
+        didSet { write(.notifyWhenDownloadBatchFinishes, notifyWhenDownloadBatchFinishes) }
+    }
+
     // MARK: Playback
 
     /// Crossfade length in seconds; 0 is off. Clamped to ``crossfadeRange``.
@@ -132,6 +138,12 @@ public final class AppSettings {
     /// names it as the first stage altering samples.
     public var loudnessNormalization: Bool = true {
         didSet { write(.loudnessNormalization, loudnessNormalization) }
+    }
+
+    /// Best-effort app-side DSP bypass. iOS still mixes through Core Audio, so this cannot guarantee
+    /// end-to-end bit-perfect output or exclusive DAC-direct playback.
+    public var bitPerfectPlayback: Bool = false {
+        didSet { write(.bitPerfectPlayback, bitPerfectPlayback) }
     }
 
     /// Whether a source offering a Dolby Atmos rendition may serve it. The listener's answer,
@@ -291,6 +303,11 @@ public final class AppSettings {
         didSet { write(.sendCrashReports, sendCrashReports) }
     }
 
+    /// Automatically look for new app releases. This is device-local, like crash reports and logs.
+    public var checkForUpdates: Bool = true {
+        didSet { write(.checkForUpdates, checkForUpdates) }
+    }
+
     /// Keep a log file on this device (``DiagnosticLog``). On by default; off deletes it.
     public var keepDiagnosticLog: Bool = true {
         didSet { write(.keepDiagnosticLog, keepDiagnosticLog) }
@@ -433,6 +450,11 @@ public final class AppSettings {
         didSet { write(.downloadedMusicSort, downloadedMusicSort.rawValue) }
     }
 
+    /// Ordering for releases in Downloads → Albums, independent of track ordering.
+    public var downloadedAlbumSort: DownloadedAlbumSort = .defaultOrder {
+        didSet { write(.downloadedAlbumSort, downloadedAlbumSort.rawValue) }
+    }
+
     public var localMusicViewType: LibraryViewType = .list {
         didSet { write(.localMusicViewType, localMusicViewType.rawValue) }
     }
@@ -446,7 +468,7 @@ public final class AppSettings {
         didSet { write(.homeRecentsViewType, homeRecentsViewType.rawValue) }
     }
 
-    /// Library "Show all" grid ordering.
+    /// Ordering for the Library's shelves and on-device music.
     public var librarySort: LibrarySort = .default {
         didSet { write(.librarySort, librarySort.rawValue) }
     }
@@ -466,6 +488,11 @@ public final class AppSettings {
     /// means). At most ``maxPinnedPlaylists``; change with ``togglePinnedPlaylist(_:)``.
     public private(set) var pinnedPlaylists: [String] = [] {
         didSet { write(.pinnedPlaylists, pinnedPlaylists.joined(separator: ",")) }
+    }
+
+    /// Ordered Library categories; a leading exclamation mark marks a hidden category.
+    public var libraryCategories: String = "playlists,artists,albums,songs,!downloaded" {
+        didSet { write(.libraryCategories, libraryCategories) }
     }
 
     // MARK: WebDAV and SMB
@@ -899,12 +926,14 @@ public final class AppSettings {
         migrateDownloadQuality()
         downloadQuality = readEnum(.downloadQuality, default: .lossless)
         wifiOnlyDownloads = readBool(.wifiOnlyDownloads, default: true)
+        notifyWhenDownloadBatchFinishes = readBool(.notifyWhenDownloadBatchFinishes, default: false)
 
         crossfadeSeconds = readInt(.crossfadeSeconds, default: 0)
         smartFadeEnabled = readBool(.smartFadeEnabled, default: false)
         automixPerformanceMode = readEnum(.automixPerformanceMode, default: .balanced)
         skipSilence = readBool(.skipSilence, default: false)
         loudnessNormalization = readBool(.loudnessNormalization, default: true)
+        bitPerfectPlayback = readBool(.bitPerfectPlayback, default: false)
         dolbyAtmos = readBool(.dolbyAtmos, default: true)
         migrateDirectSourceStream()
         directSourceStream = readEnum(.directSourceStream, default: .off)
@@ -937,6 +966,7 @@ public final class AppSettings {
         showNerdStats = readBool(.showNerdStats, default: false)
         keepDiagnosticLog = readBool(.keepDiagnosticLog, default: true)
         sendCrashReports = readBool(.sendCrashReports, default: false)
+        checkForUpdates = readBool(.checkForUpdates, default: true)
         reduceAnimation = readBool(.reduceAnimation, default: false)
         reduceDynamicBlur = readBool(.reduceDynamicBlur, default: false)
         hideVolumeBar = readBool(.hideVolumeBar, default: false)
@@ -962,6 +992,7 @@ public final class AppSettings {
         replayGenres = readBool(.replayGenres, default: true)
         localMusicSort = readEnum(.localMusicSort, default: .titleAsc)
         downloadedMusicSort = readEnum(.downloadedMusicSort, default: .titleAsc)
+        downloadedAlbumSort = readEnum(.downloadedAlbumSort, default: .defaultOrder)
         localMusicViewType = readEnum(.localMusicViewType, default: .list)
         downloadedMusicViewType = readEnum(.downloadedMusicViewType, default: .list)
         homeRecentsViewType = readEnum(.homeRecentsViewType, default: .list)
@@ -969,6 +1000,7 @@ public final class AppSettings {
         detailSongSorts = readDetailSongSorts()
         pinnedPlaylists = (readString(.pinnedPlaylists) ?? "")
             .split(separator: ",").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        libraryCategories = readString(.libraryCategories) ?? "playlists,artists,albums,songs,!downloaded"
 
         webdavUrl = readString(.webdavUrl) ?? ""
         webdavUsername = readString(.webdavUsername) ?? ""

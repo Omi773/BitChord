@@ -88,13 +88,13 @@ final class StreamFactsBook: @unchecked Sendable {
 
 extension AudioDSPSettings {
     /// The chain's settings from the listener's: EQ, stereo widening and loudness normalization.
-    /// Skip silence is left to the engine's own live detector and look-ahead scan, so the chain's
-    /// detector stays off rather than doing the same work twice.
+    /// Best-effort bit-perfect mode leaves those preferences stored but bypasses their processing.
+    /// Skip silence is left to the engine's own live detector and look-ahead scan.
     @MainActor
     static func from(_ settings: AppSettings) -> AudioDSPSettings {
         AudioDSPSettings(
             equalizer: EqualizerSettings(
-                isEnabled: settings.equalizerEnabled,
+                isEnabled: !settings.bitPerfectPlayback && settings.equalizerEnabled,
                 mode: EqualizerSettings.Mode(rawValue: settings.equalizerMode.rawValue) ?? .dynamic,
                 toneX: settings.equalizerToneX,
                 toneY: settings.equalizerToneY,
@@ -102,8 +102,8 @@ extension AudioDSPSettings {
                 balance: settings.equalizerBalance,
                 bandsDb: settings.equalizerBands
             ),
-            spatialAudio: settings.spatialAudio,
-            loudnessNormalization: settings.loudnessNormalization,
+            spatialAudio: !settings.bitPerfectPlayback && settings.spatialAudio,
+            loudnessNormalization: !settings.bitPerfectPlayback && settings.loudnessNormalization,
             skipSilence: false
         )
     }

@@ -55,6 +55,9 @@ public protocol DownloadTransport: AnyObject, Sendable {
     /// a background session. Transfers that finish afterwards are kept for the next launch.
     func detachAll()
 
+    /// Bytes in kept results whose key doesn't start with one of `prefixes`.
+    func estimatedDiscardableResultBytes(keepingPrefixes prefixes: Set<String>) -> Int64
+
     /// Deletes kept results whose key doesn't start with one of `prefixes` (jobs that no longer
     /// exist, for example ones cancelled while the app wasn't running).
     func discardResults(keepingPrefixes prefixes: Set<String>)
@@ -63,6 +66,11 @@ public protocol DownloadTransport: AnyObject, Sendable {
     /// `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. It is called once the
     /// session has delivered every pending event.
     func handleBackgroundEvents(completion: @escaping @Sendable () -> Void)
+}
+
+/// Transports that do not persist completed results have no staged bytes to estimate.
+public extension DownloadTransport {
+    func estimatedDiscardableResultBytes(keepingPrefixes prefixes: Set<String>) -> Int64 { 0 }
 }
 
 /// ``DownloadTransport`` over `URLSessionDownloadTask`s.
@@ -221,25 +229,42 @@ public final class URLSessionDownloadTransport: NSObject, DownloadTransport, URL
         released.forEach { $0.continuation.resume(throwing: CancellationError()) }
     }
 
-    public func discardResults(keepingPrefixes prefixes: Set<String>) {
-        let fileManager = FileManager.default
-        guard let names = try? fileManager.contentsOfDirectory(atPath: stagingDirectory.path(percentEncoded: false)) else { return }
+    public func estimatedDiscardableResultBytes(keepingPrefixes prefixes: Set<String>) -> Int64 {
         lock.withLock {
-            for name in names where name.hasSuffix(".json") {
-                let metaURL = stagingDirectory.appending(path: name)
-                let key = (try? JSONDecoder().decode(StagedMeta.self, from: Data(contentsOf: metaURL)))?.key
-                if let key, prefixes.contains(where: { key.hasPrefix($0) }) { continue }
-                try? fileManager.removeItem(at: metaURL)
-                try? fileManager.removeItem(at: stagingDirectory.appending(path: String(name.dropLast(5)) + ".body"))
-            }
-            // Bodies whose metadata never got written belong to nobody.
-            for name in names where name.hasSuffix(".body") {
-                let stem = String(name.dropLast(5))
-                if !fileManager.fileExists(atPath: stagingDirectory.appending(path: stem + ".json").path(percentEncoded: false)) {
-                    try? fileManager.removeItem(at: stagingDirectory.appending(path: name))
-                }
+            discardableStagedFileNames(keepingPrefixes: prefixes).reduce(Int64(0)) { total, name in
+                total + DownloadStore.fileSize(stagingDirectory.appending(path: name, directoryHint: .notDirectory))
             }
         }
+    }
+
+    public func discardResults(keepingPrefixes prefixes: Set<String>) {
+        lock.withLock {
+            for name in discardableStagedFileNames(keepingPrefixes: prefixes) {
+                try? FileManager.default.removeItem(at: stagingDirectory.appending(path: name))
+            }
+        }
+    }
+
+    /// The body and metadata files the estimate and cleanup operate on. Call with the lock held so
+    /// a result cannot be half-written between listing the directory and deciding what to keep.
+    private func discardableStagedFileNames(keepingPrefixes prefixes: Set<String>) -> Set<String> {
+        let fileManager = FileManager.default
+        guard let names = try? fileManager.contentsOfDirectory(atPath: stagingDirectory.path(percentEncoded: false)) else { return [] }
+        let nameSet = Set(names)
+        var discard = Set<String>()
+        for name in names where name.hasSuffix(".json") {
+            let metaURL = stagingDirectory.appending(path: name)
+            let key = (try? JSONDecoder().decode(StagedMeta.self, from: Data(contentsOf: metaURL)))?.key
+            if let key, prefixes.contains(where: { key.hasPrefix($0) }) { continue }
+            discard.insert(name)
+            discard.insert(String(name.dropLast(5)) + ".body")
+        }
+        // Bodies whose metadata never got written belong to nobody.
+        for name in names where name.hasSuffix(".body") {
+            let stem = String(name.dropLast(5))
+            if !nameSet.contains(stem + ".json") { discard.insert(name) }
+        }
+        return discard
     }
 
     public func handleBackgroundEvents(completion: @escaping @Sendable () -> Void) {

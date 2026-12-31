@@ -328,7 +328,9 @@ func makeCollectionsStore(_ given: FakeCollectionsService? = nil) -> (Collection
 /// An app to host screens in: settings on a throwaway suite, nothing restored, nothing integrated
 /// with the system, and the fake service installed as its Collections store.
 @MainActor
-func makeCollectionsTestModel(_ test: XCTestCase, service given: FakeCollectionsService? = nil) -> (AppModel, CollectionsStore, FakeCollectionsService) {
+func makeCollectionsTestModel(_ test: XCTestCase, service given: FakeCollectionsService? = nil,
+                              downloadLibrary: DownloadLibrary? = nil,
+                              network: (any NetworkStatusProviding)? = nil) -> (AppModel, CollectionsStore, FakeCollectionsService) {
     let service = given ?? FakeCollectionsService()
     let suite = "bitchord.collections.tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
@@ -339,10 +341,11 @@ func makeCollectionsTestModel(_ test: XCTestCase, service given: FakeCollections
         settings: makeTestSettings(),
         likeState: LikeState(),
         searchHistory: SearchHistory(defaults: defaults),
-        network: NetworkMonitor(),
+        network: network ?? NetworkMonitor(),
         innerTube: InnerTubeClient(),
         audioCache: nil,
-        launch: launch
+        launch: launch,
+        downloadLibrary: downloadLibrary
     )
     let store = CollectionsStore(service: service, likeState: model.likeState,
                                  devicePlaylists: DevicePlaylistStore(files: JSONFileStore(directory: makeTemporaryDirectory(test))))

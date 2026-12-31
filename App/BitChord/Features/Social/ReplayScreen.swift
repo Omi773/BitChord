@@ -70,6 +70,7 @@ struct ReplayPage: View {
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
+                TabBarScrollOffsetReader()
                 LazyVStack(alignment: .leading, spacing: 0) {
                     heading
                     content
@@ -79,6 +80,7 @@ struct ReplayPage: View {
             .onChange(of: model.shownSummary == nil) { scrollToLanding(reader) }
             .onChange(of: model.period) { scrollToLanding(reader) }
             .onAppear { scrollToLanding(reader) }
+            .minimizesTabBarOnScroll()
         }
         .background { backdrop }
         .navigationTitle(L10n.replay)

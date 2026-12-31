@@ -1,8 +1,278 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "storage_breakdown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Storage Breakdown" } } }
+    },
+    "storage_breakdown_subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "See space used by audio, artwork, and transfers" } } }
+    },
+    "storage_total_used" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Total used" } } }
+    },
+    "storage_downloaded_audio" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloaded audio" } } }
+    },
+    "storage_downloaded_formats" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloaded audio by format" } } }
+    },
+    "storage_unknown_format" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Unknown format" } } }
+    },
+    "storage_imported_audio" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Imported audio" } } }
+    },
+    "storage_artwork" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Artwork" } } }
+    },
+    "storage_artwork_cache" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Artwork cache" } } }
+    },
+    "storage_clear_artwork_cache" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Clear Artwork Cache" } } }
+    },
+    "storage_clear_artwork_cache_title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Clear cached artwork?" } } }
+    },
+    "storage_clear_artwork_cache_confirmation" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove cached artwork from this device? About %@ will be reclaimed." } } }
+    },
+    "storage_artwork_cache_cleared" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Artwork cache cleared — %@ reclaimed." } } }
+    },
+    "storage_partial_transfers" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Partial transfers" } } }
+    },
+    "storage_clean_abandoned_transfers" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Clean Up Abandoned Transfers" } } }
+    },
+    "storage_clean_abandoned_transfers_title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Clean up abandoned transfers?" } } }
+    },
+    "storage_clean_abandoned_transfers_confirmation" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove abandoned partial and staging files? About %@ will be freed. Files used by active downloads will be kept." } } }
+    },
+    "storage_history_title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Storage History" } } }
+    },
+    "storage_history_current" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Current storage" } } }
+    },
+    "storage_history_trend" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "30-day trend" } } }
+    },
+    "storage_history_trend_7_days" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "7-day trend" } } }
+    },
+    "storage_history_range" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "History range" } } }
+    },
+    "storage_history_range_7_days" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "7 days" } } }
+    },
+    "storage_history_range_30_days" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "30 days" } } }
+    },
+    "storage_history_summary_title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Change over selected range" } } }
+    },
+    "storage_history_summary_total" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Net storage change" } } }
+    },
+    "storage_history_summary_largest_category" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Largest category change" } } }
+    },
+    "storage_history_summary_no_category_change" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No category change" } } }
+    },
+    "storage_history_chart_data" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Chart data" } } }
+    },
+    "storage_history_category_comparison" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All categories" } } }
+    },
+    "storage_history_category_shown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Shown" } } }
+    },
+    "storage_history_category_hidden" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Hidden" } } }
+    },
+    "storage_history_no_categories_selected" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Select a category to display." } } }
+    },
+    "storage_history_daily_totals" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Daily totals" } } }
+    },
+    "storage_history_artwork_including_cache" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Artwork (including cache)" } } }
+    },
+    "storage_history_category_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Category breakdown not recorded for this day." } } }
+    },
+    "storage_history_export" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Export CSV" } } }
+    },
+    "storage_history_day" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Day" } } }
+    },
+    "storage_history_empty" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Daily storage totals will appear here as snapshots are recorded." } } }
+    },
+    "storage_history_change_format" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@" } } }
+    },
+    "storage_history_percent_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "—" } } }
+    },
+    "storage_history_change_increase" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Increase" } } }
+    },
+    "storage_history_change_decrease" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Decrease" } } }
+    },
+    "storage_history_change_unchanged" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No change" } } }
+    },
+    "storage_available_space" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Available space" } } }
+    },
+    "storage_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Unavailable" } } }
+    },
+    "storage_downloaded_albums" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloaded albums" } } }
+    },
+    "storage_no_downloaded_albums" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No downloaded albums" } } }
+    },
+    "storage_delete_album_title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Delete downloaded album?" } } }
+    },
+    "storage_delete_album_action" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Delete Album" } } }
+    },
+    "storage_delete_album_confirmation" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove “%1$s” from this device? About %2$s will be freed." } } }
+    },
     "%lld" : {
 
+    },
+    "check_for_updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for updates"
+          }
+        }
+      }
+    },
+    "check_for_updates_subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically check for new app versions"
+          }
+        }
+      }
+    },
+    "check_now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Now"
+          }
+        }
+      }
+    },
+    "checking_for_updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        }
+      }
+    },
+    "updates_up_to_date" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're up to date"
+          }
+        }
+      }
+    },
+    "update_check_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't check for updates. Try again."
+          }
+        }
+      }
     },
     "about_album" : {
       "extractionState" : "manual",
@@ -110939,6 +111209,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "YouTube Music 拒绝了此请求，请尝试重新登录。"
+          }
+        }
+      }
+    },
+    "bit_perfect_playback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bit-perfect playback"
+          }
+        }
+      }
+    },
+    "bit_perfect_playback_subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Best-effort app DSP bypass. iOS still uses a shared audio mixer, so bit-perfect output cannot be guaranteed."
+          }
+        }
+      }
+    },
+    "bit_perfect_pipeline_note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Best effort only. iOS uses a shared Core Audio mixer; exclusive DAC-direct output is unavailable. Rates are measured, not guaranteed end-to-end."
+          }
+        }
+      }
+    },
+    "pipeline_playback_mode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playback Mode"
+          }
+        }
+      }
+    },
+    "download_batch_notifications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify when downloads finish"
+          }
+        }
+      }
+    },
+    "download_batch_notifications_subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get a notification when a download batch finishes in the background."
           }
         }
       }
