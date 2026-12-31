@@ -6,23 +6,42 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: bitchord-unsigned-ipa
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: BitChord 1.4.0 unsigned IPA
-    runs-on: xcode-27
+    name: BitChord 1.4.0 Unsigned IPA
+    runs-on: macos-26
     timeout-minutes: 90
+
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       APP_VERSION: 1.4.0
       ARCHIVE_PATH: ${{ runner.temp }}/BitChord.xcarchive
       IPA_PATH: ${{ github.workspace }}/BitChord-1.4.0-unsigned.ipa
+
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Verify Xcode
+        run: |
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "Configured Xcode installation not found: $DEVELOPER_DIR"
+            ls -la /Applications | grep Xcode || true
+            exit 1
+          fi
+
+          xcodebuild -version
+
       - name: Archive without code signing
         run: |
+          set -euo pipefail
+
           xcodebuild archive \
             -workspace BitChord.xcworkspace \
             -scheme BitChord \
@@ -34,25 +53,49 @@ jobs:
             -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY='' \
+            CODE_SIGN_IDENTITY= \
             MARKETING_VERSION="$APP_VERSION"
 
       - name: Package unsigned IPA
         run: |
+          set -euo pipefail
+
           APP_PATH="$ARCHIVE_PATH/Products/Applications/BitChord.app"
-          test -d "$APP_PATH"
 
-          BUILT_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")
-          test "$BUILT_VERSION" = "$APP_VERSION"
-
-          if /usr/bin/codesign -dv "$APP_PATH" >/dev/null 2>&1; then
-            echo 'Expected an unsigned app, but the archived app is signed.' >&2
+          if [ ! -d "$APP_PATH" ]; then
+            echo "BitChord.app not found in archive."
+            find "$ARCHIVE_PATH/Products/Applications" -maxdepth 2 -print
             exit 1
           fi
 
+          BUILT_VERSION=$(/usr/libexec/PlistBuddy \
+            -c 'Print :CFBundleShortVersionString' \
+            "$APP_PATH/Info.plist")
+
+          if [ "$BUILT_VERSION" != "$APP_VERSION" ]; then
+            echo "Version mismatch: expected $APP_VERSION, got $BUILT_VERSION"
+            exit 1
+          fi
+
+          if /usr/bin/codesign -dv "$APP_PATH" >/dev/null 2>&1; then
+            echo "Expected unsigned app, but app is signed."
+            exit 1
+          fi
+
+          rm -rf "$RUNNER_TEMP/ipa"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          /usr/bin/ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/BitChord.app"
-          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$IPA_PATH" Payload)
+
+          /usr/bin/ditto \
+            "$APP_PATH" \
+            "$RUNNER_TEMP/ipa/Payload/BitChord.app"
+
+          (
+            cd "$RUNNER_TEMP/ipa"
+            /usr/bin/zip -qry "$IPA_PATH" Payload
+          )
+
+          test -s "$IPA_PATH"
+          echo "Unsigned IPA created successfully."
 
       - name: Upload IPA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
