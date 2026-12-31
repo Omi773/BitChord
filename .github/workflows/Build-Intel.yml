@@ -1,0 +1,106 @@
+name: Build unsigned IPA (Intel)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bitchord-unsigned-ipa-intel
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: BitChord 1.4.0 Unsigned IPA (Intel Mac)
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+
+    env:
+      APP_VERSION: 1.4.0
+      ARCHIVE_PATH: ${{ github.workspace }}/BitChord-Intel.xcarchive
+      IPA_PATH: ${{ github.workspace }}/BitChord-1.4.0-unsigned-intel.ipa
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Intel runner and latest Xcode
+        run: |
+          set -euo pipefail
+
+          ARCH=$(uname -m)
+          if [ "$ARCH" != "x86_64" ]; then
+            echo "Expected an Intel runner (x86_64), got: $ARCH" >&2
+            exit 1
+          fi
+
+          echo "Runner architecture: $ARCH"
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Archive without code signing
+        run: |
+          set -euo pipefail
+
+          xcodebuild archive \
+            -workspace BitChord.xcworkspace \
+            -scheme BitChord \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$APP_VERSION"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+
+          APP_PATH="$ARCHIVE_PATH/Products/Applications/BitChord.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "BitChord.app not found in archive." >&2
+            find "$ARCHIVE_PATH/Products/Applications" -maxdepth 2 -print || true
+            exit 1
+          fi
+
+          BUILT_VERSION=$(/usr/libexec/PlistBuddy \
+            -c 'Print :CFBundleShortVersionString' \
+            "$APP_PATH/Info.plist")
+
+          if [ "$BUILT_VERSION" != "$APP_VERSION" ]; then
+            echo "Version mismatch: expected $APP_VERSION, got $BUILT_VERSION" >&2
+            exit 1
+          fi
+
+          if /usr/bin/codesign -dv "$APP_PATH" >/dev/null 2>&1; then
+            echo "Expected an unsigned app, but the archived app is signed." >&2
+            exit 1
+          fi
+
+          rm -rf "$RUNNER_TEMP/ipa"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+
+          /usr/bin/ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/BitChord.app"
+
+          (
+            cd "$RUNNER_TEMP/ipa"
+            /usr/bin/zip -qry "$IPA_PATH" Payload
+          )
+
+          test -s "$IPA_PATH"
+          echo "Created: $IPA_PATH"
+
+      - name: Upload Intel IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BitChord-1.4.0-unsigned-IPA-Intel
+          path: BitChord-1.4.0-unsigned-intel.ipa
+          if-no-files-found: error
+          retention-days: 7
